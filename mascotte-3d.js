@@ -4,7 +4,7 @@
    - gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-braccia1";
+const VERSIONE = "20261228-ombre1";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -20,6 +20,8 @@ const FORME = {
   H: { L: 0.8, su: 1, apri: 0.38 },
 };
 const FPS = 30;
+/* Quanto scuriscono le ombre: sul corpo, a contatto delle scarpe, attorno ai piedi. */
+const OMBRE = { corpo: 0.95, bordo: 5, contatto: 0.5, terra: 0.34 };
 /* Margine attorno all'immagine quadrata, per non tagliare le braccia aperte. */
 const LARGO = 1.6;
 const ALTO = 1.24;
@@ -83,15 +85,35 @@ async function avvia() {
     for (const [nodo, i] of forme.get(nome) ?? []) nodo.morphTargetInfluences[i] = valore;
   };
 
-  scena.add(new T.HemisphereLight(0xfffdf9, 0xe2d8cb, 2.15));
+  scena.add(new T.HemisphereLight(0xfffdf9, 0xe2d8cb, 1.95));
   const luce = (colore, forza, x, y, z) => {
     const l = new T.DirectionalLight(colore, forza);
     l.position.set(x, y, z);
     scena.add(l);
+    return l;
   };
-  luce(0xfff6ea, 1.95, -1.3, 1.7, 1.9);
+  const chiave = luce(0xfff6ea, 2.25, -1.3, 1.7, 1.9);
   luce(0xeaf2ff, 0.4, 1.7, 1, 1.6);
   luce(0xfff0d8, 0.9, 0.6, 1.7, -1.8);
+
+  /* Ombre proprie: braccia, mani, cappuccio e cintura scuriscono piano quello che hanno sotto.
+     Una sola luce e una sola mappa per fotogramma, più piccola sui telefoni. */
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = 1; // PCF: bordo sfumato
+  renderer.shadowMap.autoUpdate = false;
+  chiave.castShadow = true;
+  chiave.target.position.set(0, 0.5, 0);
+  scena.add(chiave.target);
+  chiave.position.y += 0.5;
+  const ombre = chiave.shadow;
+  ombre.mapSize.setScalar(window.matchMedia("(pointer: coarse)").matches ? 768 : 1024);
+  Object.assign(ombre.camera, { left: -0.62, right: 0.62, top: 0.72, bottom: -0.62, near: 0.8, far: 5 });
+  Object.assign(ombre, { radius: OMBRE.bordo, intensity: OMBRE.corpo, bias: -0.0006, normalBias: 0.012 });
+  modello.traverse((nodo) => {
+    if (!nodo.isMesh || /Iride|Riflesso|Cavo|Lingua|Ciglio/.test(nodo.material.name)) return;
+    nodo.receiveShadow = true;
+    nodo.castShadow = /Corpo|Pergamena|Nastro/.test(nodo.material.name);
+  });
 
   const camera = new T.PerspectiveCamera((2 * Math.atan(0.54 / 4) * 180) / Math.PI, 1, 0.5, 10);
   camera.position.set(0, 0.72, 4);
@@ -222,21 +244,38 @@ async function avvia() {
     if (document.documentElement.classList.contains("mascotte-3d")) disegna(p); // mai un fotogramma vuoto
   }
 
-  /* Ombra morbida sotto i piedi: la segue nei passi e si allarga nei saltelli. */
-  const radice = modello.getObjectByName("radice");
-  const quota = radice?.position.clone();
-  function ombra(p, w, h) {
-    const sposta = radice ? radice.position.x - quota.x : 0;
+  /* Ombra a terra: una macchia larga, spostata dalla parte opposta alla luce, e una stretta sotto
+     ogni scarpa. Se il piede si alza la sua si allarga e sbiadisce. */
+  const piedi = ["piede_S", "piede_D"].map((n) => modello.getObjectByName(n)).filter(Boolean);
+  const punto = camera.position.clone();
+  const suolo = piedi.map((o) => o.getWorldPosition(punto).y);
+  const alSuolo = (x, z) => {
+    punto.set(x, 0, z).project(camera);
+    return [punto.x, punto.y];
+  };
+  function macchia(p, w, h, x, z, largo, fondo, forza) {
+    const [px, py] = alSuolo(x, z);
+    const lato = p.lato / 1.08;
     p.penna.save();
-    p.penna.translate(w / 2 + (sposta / 1.08) * p.lato, h - 0.034 * p.lato);
-    p.penna.scale(1, 0.13);
-    const g = p.penna.createRadialGradient(0, 0, 0, 0, 0, 0.235 * p.lato);
-    g.addColorStop(0, "rgba(52, 40, 26, 0.34)");
-    g.addColorStop(0.55, "rgba(52, 40, 26, 0.17)");
-    g.addColorStop(1, "rgba(52, 40, 26, 0)");
+    p.penna.translate(((px + 1) / 2) * w, ((1 - py) / 2) * h);
+    p.penna.scale(largo * lato, fondo * lato);
+    const g = p.penna.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (let i = 0; i <= 6; i += 1) g.addColorStop(i / 6, `rgba(52, 40, 26, ${(forza * (1 - morbido(i / 6))).toFixed(3)})`);
     p.penna.fillStyle = g;
-    p.penna.fillRect(-0.24 * p.lato, -0.24 * p.lato, 0.48 * p.lato, 0.48 * p.lato);
+    p.penna.fillRect(-1, -1, 2, 2);
     p.penna.restore();
+  }
+  function ombra(p, w, h) {
+    const orme = piedi.map((o, i) => {
+      o.getWorldPosition(punto);
+      return { x: punto.x, z: punto.z, su: stringi((punto.y - suolo[i]) / 0.07) };
+    });
+    if (!orme.length) return;
+    const x = orme.reduce((s, o) => s + o.x, 0) / orme.length;
+    const z = orme.reduce((s, o) => s + o.z, 0) / orme.length;
+    const su = Math.min(...orme.map((o) => o.su));
+    macchia(p, w, h, x + 0.035, z - 0.02, 0.25 + 0.03 * su, 0.034, OMBRE.terra * (1 - 0.45 * su));
+    for (const o of orme) macchia(p, w, h, o.x + 0.008, o.z, 0.078 + 0.03 * o.su, 0.017 + 0.005 * o.su, OMBRE.contatto * (1 - 0.75 * o.su));
   }
 
   function disegna(p) {
@@ -392,6 +431,7 @@ async function avvia() {
     ultimo = ora;
     if (troppoLento(dt)) return spegni();
     aggiorna(Math.min(dt, 0.1));
+    renderer.shadowMap.needsUpdate = true;
     for (const p of posti) {
       if (p.inVista && p.lato && p.img.offsetWidth) disegna(p);
     }
@@ -407,6 +447,7 @@ async function avvia() {
   renderer.domElement.addEventListener("webglcontextlost", spegni);
   movimentoRidotto.addEventListener("change", (e) => e.matches && spegni());
 
+  renderer.shadowMap.needsUpdate = true;
   posti.forEach(disponi);
   passaA("attesa", 0);
   aggiorna(0);
