@@ -4,7 +4,7 @@
    - gesti: classi già usate dal sito (is-speaking, is-greeting, is-hopping, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-3d";
+const VERSIONE = "20261228-bocca";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */

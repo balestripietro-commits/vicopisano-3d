@@ -15,7 +15,7 @@ Differenze dal sito ufficiale:
 - **Ripiego**: senza WebGL 2, con movimento ridotto, risparmio dati o 2 GB di memoria o meno restano le nove immagini di `assets/mascotte-mouth/`, fatte con lo stesso modello.
 - **Sicurezza**: la CSP ammette `blob:` in `connect-src`, perché le texture stanno dentro il modello.
 - Se cambia un MP3 italiano va rigenerato il suo file voce; se non si può, cancellarlo: la mascotte torna ai cue.
-- Gli script per rigenerare modello, animazioni e voce stanno su Drive in `GTM/Trattative/Vicopisano/Mascotte - Brunelleschi/3D/Tripo-H3.5/Sorgenti/Versione-3/`.
+- Gli script per rigenerare modello, animazioni e voce stanno nella cartella Drive del progetto.
 
 Prova in locale: `node dev-server.mjs 8131`.
 
