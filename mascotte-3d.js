@@ -4,7 +4,7 @@
    - gesti: classi già usate dal sito (is-speaking, is-greeting, is-hopping, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-occhi";
+const VERSIONE = "20261228-occhi2";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -66,17 +66,13 @@ async function avvia() {
     if (!nodo.isMesh) return;
     nodo.frustumCulled = false;
     if (nodo.material.map) nodo.material.map.anisotropy = 4;
-    /* Agli angoli della bocca le facce si piegano su sé stesse: senza questo il retro prende luce al contrario
-       e compaiono triangoli chiari. L'interno ha luce uniforme, così non se ne vedono le facce. */
-    const luceBocca = {
-      "Pelle bocca": "#undef DOUBLE_SIDED\n#include <normal_fragment_begin>",
-      Cavo: "#include <normal_fragment_begin>\nnormal = vec3(0.0, 0.0, 1.0);",
-    }[nodo.material.name];
-    if (luceBocca) {
+    /* L'interno della bocca prende luce uniforme: così non se ne vedono le facce. */
+    if (nodo.material.name === "Cavo") {
       nodo.material.onBeforeCompile = (s) => {
-        s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", luceBocca);
+        const riga = "#include <normal_fragment_begin>";
+        s.fragmentShader = s.fragmentShader.replace(riga, `${riga}\nnormal = vec3(0.0, 0.0, 1.0);`);
       };
-      nodo.material.customProgramCacheKey = () => nodo.material.name;
+      nodo.material.customProgramCacheKey = () => "Cavo";
     }
     for (const [nome, i] of Object.entries(nodo.morphTargetDictionary ?? {})) {
       if (!forme.has(nome)) forme.set(nome, []);

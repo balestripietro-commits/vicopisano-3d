@@ -340,7 +340,7 @@ let mapSelectionTooltip = null;
 let mapSelectionTooltipFadeTimer = null;
 let mapSelectionTooltipCloseTimer = null;
 
-const MASCOT_ASSET_VERSION = "20261228-occhi";
+const MASCOT_ASSET_VERSION = "20261228-occhi2";
 const MASCOT_FRAME_BASE_PATH = "assets/mascotte-mouth";
 const MASCOT_REST_FRAME = `${MASCOT_FRAME_BASE_PATH}/mascotte_B.webp?v=${MASCOT_ASSET_VERSION}`;
 const MASCOT_FRAME_PATHS = {
