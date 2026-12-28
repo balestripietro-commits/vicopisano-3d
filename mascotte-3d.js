@@ -4,7 +4,7 @@
    - gesti: classi già usate dal sito (is-speaking, is-greeting, is-hopping, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-bocca";
+const VERSIONE = "20261228-occhi";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -66,6 +66,18 @@ async function avvia() {
     if (!nodo.isMesh) return;
     nodo.frustumCulled = false;
     if (nodo.material.map) nodo.material.map.anisotropy = 4;
+    /* Agli angoli della bocca le facce si piegano su sé stesse: senza questo il retro prende luce al contrario
+       e compaiono triangoli chiari. L'interno ha luce uniforme, così non se ne vedono le facce. */
+    const luceBocca = {
+      "Pelle bocca": "#undef DOUBLE_SIDED\n#include <normal_fragment_begin>",
+      Cavo: "#include <normal_fragment_begin>\nnormal = vec3(0.0, 0.0, 1.0);",
+    }[nodo.material.name];
+    if (luceBocca) {
+      nodo.material.onBeforeCompile = (s) => {
+        s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", luceBocca);
+      };
+      nodo.material.customProgramCacheKey = () => nodo.material.name;
+    }
     for (const [nome, i] of Object.entries(nodo.morphTargetDictionary ?? {})) {
       if (!forme.has(nome)) forme.set(nome, []);
       forme.get(nome).push([nodo, i]);
@@ -111,15 +123,36 @@ async function avvia() {
     giro.setFromEuler(angoli.set(beccheggio, imbardata, 0, "YXZ"));
     osso.quaternion.premultiply(giro.premultiply(padre.clone().invert()).multiply(padre));
   }
+  /* Il mixer riscrive un osso solo quando il valore cambia: a ogni fotogramma si riparte dalla posa
+     dell'animazione, altrimenti i giri verso il cursore si sommano e le pupille spariscono. */
+  const mossi = Object.values(ossa).filter(Boolean);
+  const occhi = [ossa.occhio_S, ossa.occhio_D].filter(Boolean);
+  const dritti = occhi.map((o) => o.quaternion.clone());
+  const posa = mossi.map((o) => o.quaternion.clone());
+  const riprendiPosa = () => mossi.forEach((o, i) => o.quaternion.copy(posa[i]));
+  const segnaPosa = () => mossi.forEach((o, i) => posa[i].copy(o.quaternion));
+  /* Limite morbido: vicino al bordo l'occhio rallenta e la pupilla resta sempre visibile. */
+  const entro = (x, limite) => limite * Math.tanh(x / limite);
+  const OCCHI = { lato: 0.19, su: 0.1, giu: 0.085, animazione: 0.75 };
+
   function sguardo(dt) {
     const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" ? (parla() ? 0.45 : 1) : 0;
     const k = 1 - Math.exp(-dt / 0.22);
     mira.x += (mira.vx * attivo - mira.x) * k;
     mira.y += (mira.vy * attivo - mira.y) * k;
-    if (Math.abs(mira.x) + Math.abs(mira.y) < 0.002) return;
-    gira(ossa.testa, mira.x * 0.42, mira.y * 0.16);
-    gira(ossa.occhio_S, mira.x * 0.16, mira.y * 0.09);
-    gira(ossa.occhio_D, mira.x * 0.16, mira.y * 0.09);
+    /* I due occhi guardano sempre lo stesso punto: media delle due direzioni, poi il cursore. */
+    let lato = 0;
+    let alto = 0;
+    occhi.forEach((o, i) => {
+      angoli.setFromQuaternion(giro.copy(dritti[i]).invert().premultiply(o.quaternion), "YXZ");
+      lato += angoli.y / occhi.length;
+      alto += angoli.x / occhi.length;
+    });
+    lato = entro(lato * OCCHI.animazione + mira.x * 0.13, OCCHI.lato);
+    alto = alto * OCCHI.animazione + mira.y * 0.07;
+    alto = entro(alto, alto < 0 ? OCCHI.su : OCCHI.giu);
+    occhi.forEach((o, i) => o.quaternion.setFromEuler(angoli.set(alto, lato, 0, "YXZ")).multiply(dritti[i]));
+    if (Math.abs(mira.x) + Math.abs(mira.y) > 0.002) gira(ossa.testa, mira.x * 0.42, mira.y * 0.16);
   }
 
   /* --- gesti --- */
@@ -252,11 +285,10 @@ async function avvia() {
   /* --- voce: suoni della traccia in riproduzione --- */
   const voci = new Map();
   let audio = null;
-  const nomeTraccia = () => audio?.dataset.mouthCues?.split("/").pop().split("?")[0];
+  const nomeTraccia = (a) => a?.dataset.mouthCues?.split("/").pop().split("?")[0];
 
   function caricaVoce(elemento) {
-    audio = elemento;
-    const traccia = nomeTraccia();
+    const traccia = nomeTraccia(elemento);
     if (!traccia || voci.has(traccia) || /_(ar|de|en|es|fr|pt|ru|zh)\.json$/.test(traccia)) return;
     voci.set(traccia, null);
     fetch(url(`voce/${traccia}`))
@@ -264,11 +296,21 @@ async function avvia() {
       .then((dati) => voci.set(traccia, dati))
       .catch(() => voci.delete(traccia));
   }
-  document.addEventListener("play", (e) => e.target instanceof HTMLAudioElement && caricaVoce(e.target), true);
-  for (const a of document.querySelectorAll("audio")) if (!a.paused) caricaVoce(a);
+  function inOnda(elemento) {
+    audio = elemento;
+    caricaVoce(elemento);
+  }
+  document.addEventListener("play", (e) => e.target instanceof HTMLAudioElement && inOnda(e.target), true);
+  /* I suoni si caricano appena la tappa è scelta, non al play: così la prima parola è già a tempo. */
+  const vociInArrivo = new MutationObserver((cambi) => cambi.forEach((c) => caricaVoce(c.target)));
+  for (const a of document.querySelectorAll("audio")) {
+    vociInArrivo.observe(a, { attributes: true, attributeFilter: ["data-mouth-cues"] });
+    caricaVoce(a);
+  }
+  for (const a of document.querySelectorAll("audio")) if (!a.paused) inOnda(a);
 
   function leggiVoce() {
-    const dati = audio && !audio.paused && voci.get(nomeTraccia());
+    const dati = audio && !audio.paused && voci.get(nomeTraccia(audio));
     if (!dati) return null;
     const punto = (audio.currentTime + 0.02) * dati.fps; // 20 ms: il fotogramma arriva sullo schermo dopo
     const f = Math.floor(punto);
@@ -324,7 +366,9 @@ async function avvia() {
 
   function aggiorna(dt) {
     viso(dt);
+    riprendiPosa();
     mixer.update(dt);
+    segnaPosa();
     sguardo(dt);
   }
 
