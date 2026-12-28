@@ -19,3 +19,5 @@
   .intro-visual { justify-content: center; }
   .mascot-motion-shell--hero { width: auto; margin-inline: auto; }
 }
+/* Spazio riservato prima che l'immagine arrivi: la pagina non salta. */
+.intro-portrait { aspect-ratio: 1; }
