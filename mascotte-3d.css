@@ -1,10 +1,12 @@
 /* Mascotte 3D sopra le immagini: vedi mascotte-3d.js. */
+/* Non reagisce al clic: niente manina. */
+.mascot-motion-shell, .map-explore-mascot-image, .mascot-motion-shell img { cursor: default; }
 .mascot-breathing-shell { position: relative; }
 .mascotte-3d-tela { position: absolute; max-width: none; pointer-events: none; opacity: 0; }
 .mascotte-3d .mascotte-3d-tela { opacity: 1; }
 .mascotte-3d .mascot-breathing-shell > img { opacity: 0; transition: none; }
-/* Il modello respira e saluta da solo: niente doppio movimento, tranne il saltello al tocco. */
-.mascotte-3d .mascot-motion-shell:not(.is-hero-tap-reaction),
+/* Il modello respira e saluta da solo: niente doppio movimento. */
+.mascotte-3d .mascot-motion-shell,
 .mascotte-3d .mascot-breathing-shell { animation: none !important; }
 
 /* Versione 3D: la mascotte è la protagonista della prima schermata. */

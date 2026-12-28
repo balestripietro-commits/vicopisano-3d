@@ -261,7 +261,7 @@ Il sito supporta parametri URL condivisibili:
 - I frame richiesti da Rhubarb sono presenti: `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H` e `X` per la bocca a riposo.
 - La mascotte usa wrapper separati per motion, breathing e mouth frame: Rhubarb continua a cambiare solo lo sprite della bocca, mentre `style.css` e `app.js` gestiscono micro-movimenti deterministici.
 - Il motion system resta sobrio: breathing quasi impercettibile, micro-sway idle occasionale, reazioni leggere a play/pausa/fine traccia, transizione foto/mascotte e micro transizione al cambio tappa.
-- Click desktop, tastiera e tap mobile sulla mascotte della home attivano un salto di conferma con lieve inclinazione e micro-rimbalzo all'atterraggio, senza animazioni al semplice hover. L'attivazione passa da un solo evento `click` (che copre mouse, touch e tastiera) e i tap ripetuti durante il salto non lo riavviano a metà.
+- Nella versione 3D la mascotte non reagisce a clic, tocco o tastiera (tolto il 28/12/2026): saluta e gesticola da sola.
 - Con `prefers-reduced-motion: reduce` il sito riduce drasticamente breathing, idle, reazioni e transizioni, mantenendo la funzionalita e la sincronizzazione Rhubarb.
 - Rhubarb e installato localmente in `/Users/pietrobalestri/.local/bin/rhubarb`.
 - Verifica del 29 ottobre 2026 su tutte le tracce italiane di Vicopisano e Calci: la bocca si apre circa 55 ms prima della voce e si chiude circa 65 ms dopo (559 attacchi di frase), cioè i cue sono già centrati sul parlato. `MASCOT_LIP_SYNC_LEAD_SECONDS` è quindi 0 (era 0,08).

@@ -1,10 +1,10 @@
 /* Mascotte 3D: prende il posto delle immagini della mascotte e ne segue gli stati, senza toccare app.js.
    - bocca: suoni della voce italiana, già allineati, in assets/mascotte-3d/voce/<traccia>.json;
      dove mancano (altre lingue) si usa l'attributo data-mouth-frame scritto da app.js (forme A-H e X)
-   - gesti: classi già usate dal sito (is-speaking, is-greeting, is-hopping, ...)
+   - gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-occhi2";
+const VERSIONE = "20261228-braccia1";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -158,7 +158,7 @@ async function avvia() {
   let attivo = null;
   let gesto = null;
 
-  function passaA(nome, sfuma = 0.35) {
+  function passaA(nome, sfuma = 0.5) {
     const nuovo = clip[nome];
     if (!nuovo || nuovo === attivo) return;
     nuovo.reset();
@@ -176,7 +176,7 @@ async function avvia() {
   function fai(nome) {
     if (gesto) return;
     gesto = nome;
-    passaA(nome, 0.2);
+    passaA(nome, 0.3);
   }
   mixer.addEventListener("finished", (e) => {
     if (e.action !== attivo) return;
@@ -219,6 +219,7 @@ async function avvia() {
     if (p.tela.width === larga && p.tela.height === alta) return; // riassegnarle svuoterebbe la tela
     p.tela.width = larga;
     p.tela.height = alta;
+    if (document.documentElement.classList.contains("mascotte-3d")) disegna(p); // mai un fotogramma vuoto
   }
 
   /* Ombra morbida sotto i piedi: la segue nei passi e si allarga nei saltelli. */
@@ -249,12 +250,9 @@ async function avvia() {
   }
 
   /* --- ascolto degli stati del sito --- */
-  let tocchi = 0;
   let parlava = false;
   const reazioni = {
     "is-greeting": () => fai("saluto"),
-    "is-hopping": () => fai(tocchi++ % 2 ? "esulta" : "saluto"),
-    "is-hero-tap-reaction": () => fai(tocchi++ % 2 ? "esulta" : "saluto"),
     "is-end-reaction": () => fai("esulta"),
     "is-stop-transition": () => fai("indica"),
   };
@@ -438,7 +436,7 @@ async function avvia() {
   renderer.render(scena, camera);
   await schedaPronta();
   if (fermo) return;
-  posti.forEach((p) => p.lato && p.inVista && disegna(p));
+  posti.forEach((p) => p.lato && disegna(p));
   await schedaPronta();
   if (fermo) return;
   document.documentElement.classList.add("mascotte-3d");

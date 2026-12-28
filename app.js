@@ -340,7 +340,7 @@ let mapSelectionTooltip = null;
 let mapSelectionTooltipFadeTimer = null;
 let mapSelectionTooltipCloseTimer = null;
 
-const MASCOT_ASSET_VERSION = "20261228-occhi2";
+const MASCOT_ASSET_VERSION = "20261228-braccia1";
 const MASCOT_FRAME_BASE_PATH = "assets/mascotte-mouth";
 const MASCOT_REST_FRAME = `${MASCOT_FRAME_BASE_PATH}/mascotte_B.webp?v=${MASCOT_ASSET_VERSION}`;
 const MASCOT_FRAME_PATHS = {
@@ -3362,11 +3362,9 @@ function getMascotBreathingShells() {
     .filter(Boolean);
 }
 
-function supportsMascotDirectInteraction(shell) {
-  if (shell.classList.contains("map-explore-mascot-motion")) {
-    return document.body.classList.contains("is-map-player-panel");
-  }
-  return mascotTapQuery.matches || shell.classList.contains("mascot-motion-shell--hero");
+// Versione 3D: la mascotte non reagisce al clic o al tocco, saluta e gesticola da sola.
+function supportsMascotDirectInteraction() {
+  return false;
 }
 
 function syncMascotTapSemantics() {
