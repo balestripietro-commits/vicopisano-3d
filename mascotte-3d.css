@@ -54,3 +54,57 @@
   /* Mappa durante l'ascolto: intera e più grande. */
   body.is-mobile-map-player-mode .map-explore-mascot { width: clamp(150px, 46vw, 200px); left: 0; }
 }
+
+/* Pannello accanto alla mappa, da computer: stesso mezzo busto davanti alla foto. Nel passaggio fra due tappe la mascotte torna sulla mappa, intera. */
+@media (min-width: 1024px) {
+  .mascotte-3d body.is-map-player-panel:not(.is-transition-audio) .map-explore-mascot { display: none; }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-sheet {
+    --alta: clamp(210px, calc(100dvh - 520px), 430px);
+    grid-template-rows: 44px var(--alta) minmax(0, 1fr);
+  }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-artwork {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    padding: 0;
+    aspect-ratio: auto;
+  }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-artwork-stack {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    aspect-ratio: auto;
+  }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-artwork .is-photo-layer {
+    inset: 0 0 auto auto;
+    width: min(84%, calc(var(--alta) * 0.97));
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-artwork .is-mascot-layer {
+    display: grid !important;
+    grid-template-rows: minmax(0, 1fr);
+    inset: auto auto 0 -9%;
+    width: 88%;
+    height: 82%;
+    opacity: 1;
+  }
+  .mascotte-3d body:not(.is-transition-audio) .player-overlay.TPPlayerSheet.is-map-panel .player-artwork-stack:has(.a-busto)::after {
+    content: "";
+    position: absolute;
+    z-index: 5;
+    inset: auto -6% -1px;
+    height: 34%;
+    pointer-events: none;
+    --velo: var(--tp-player-surface-sheet-deep, #092f2c);
+    background: linear-gradient(to top,
+      var(--velo) 24%,
+      color-mix(in srgb, var(--velo) 92%, transparent) 33%,
+      color-mix(in srgb, var(--velo) 72%, transparent) 45%,
+      color-mix(in srgb, var(--velo) 46%, transparent) 58%,
+      color-mix(in srgb, var(--velo) 21%, transparent) 72%,
+      color-mix(in srgb, var(--velo) 6%, transparent) 86%,
+      transparent);
+  }
+}

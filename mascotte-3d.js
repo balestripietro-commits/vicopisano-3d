@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-mappa";
+const VERSIONE = "20261228-cura";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -322,9 +322,9 @@ async function avvia() {
     if (!w || !h) return;
     p.passaggio = document.body.classList.contains("is-transition-audio");
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    /* Nel lettore sul telefono la mascotte sta davanti alla foto a mezzo busto: viso e mani si leggono.
+    /* Nel lettore, sul telefono e nel pannello accanto alla mappa, la mascotte sta davanti alla foto a mezzo busto: viso e mani si leggono.
        Durante il passaggio fra due tappe cammina, quindi torna intera. */
-    p.busto = p.img.id === "detail-mascot-image" && telefono.matches && !document.body.classList.contains("is-transition-audio");
+    p.busto = p.img.id === "detail-mascot-image" && (telefono.matches || Boolean(p.img.closest(".is-map-panel"))) && !document.body.classList.contains("is-transition-audio");
     p.tela.classList.toggle("a-busto", p.busto);
     if (p.busto) {
       const largo = w * BUSTO.largo;
