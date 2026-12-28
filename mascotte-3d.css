@@ -2,9 +2,16 @@
 /* Non reagisce al clic: niente manina. */
 .mascot-motion-shell, .map-explore-mascot-image, .mascot-motion-shell img { cursor: default; }
 .mascot-breathing-shell { position: relative; }
-.mascotte-3d-tela { position: absolute; max-width: none; pointer-events: none; opacity: 0; }
+.mascotte-3d-tela { position: absolute; max-width: none; pointer-events: none; opacity: 0; transition: opacity 0.3s ease; }
 .mascotte-3d .mascotte-3d-tela { opacity: 1; }
-.mascotte-3d .mascot-breathing-shell > img { opacity: 0; transition: none; }
+/* La tela compare sopra l'immagine, che si spegne solo dopo: lo scambio non si vede. */
+.mascotte-3d .mascot-breathing-shell > img { opacity: 0; transition: opacity 0s 0.3s; }
+/* All'arrivo: niente immagine ferma, a meno che il 3D non tardi. Vedi mascotte-3d-avvio.js. */
+.arrivo-3d .mascot-breathing-shell > img { opacity: 0; transition: none; }
+.arrivo-fermo:not(.mascotte-3d) .mascot-breathing-shell > img { animation: mascotte-comparsa 0.5s ease-out; }
+@keyframes mascotte-comparsa { from { opacity: 0; transform: translateY(10px); } }
+/* L'ombra a terra è già nell'immagine, come nel 3D: niente alone attorno. */
+.mascot-breathing-shell > img { filter: none !important; }
 /* Il modello respira e saluta da solo: niente doppio movimento. */
 .mascotte-3d .mascot-motion-shell,
 .mascotte-3d .mascot-breathing-shell { animation: none !important; }

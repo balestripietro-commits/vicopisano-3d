@@ -16,6 +16,7 @@ Differenze dal sito ufficiale:
 - **Stoffa**: sciarpa, cintura, cordone, mantellina e gonna si muovono con molle calcolate nel browser (`STOFFA`).
 - **Telefono**: nel lettore con la foto la mascotte è a mezzo busto (`BUSTO`) e sfuma nel fondo insieme alla foto; sulla mappa è intera e più grande, e `liberaSpillo()` tiene in vista lo spillo della tappa in ascolto.
 - **Bocca**: non è nel modello, la disegna `assets/mascotte-3d/bocca-disegnata.js` sul viso liscio, seguendo gli stessi suoni. Niente denti.
+- **Entrata**: `mascotte-3d-avvio.js` (in cima alla pagina) scarica subito il modello e nasconde l'immagine ferma; `entra()` in `mascotte-3d.js` fa arrivare la mascotte camminando, poi il saluto. Aspetta che splash, scelta della lingua e guida siano chiusi. Se il 3D non è pronto dopo 1,8 secondi compare l'immagine, con la stessa ombra a terra.
 - **Ripiego**: senza WebGL 2, con movimento ridotto, risparmio dati o 2 GB di memoria o meno restano le nove immagini di `assets/mascotte-mouth/`, fatte con lo stesso modello.
 - **Sicurezza**: la CSP ammette `blob:` in `connect-src`, perché le texture stanno dentro il modello.
 - Se cambia un MP3 italiano va rigenerato il suo file voce; se non si può, cancellarlo: la mascotte torna ai cue.

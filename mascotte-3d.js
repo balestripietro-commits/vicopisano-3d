@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-cura";
+const VERSIONE = "20261228-entrata";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -192,7 +192,7 @@ async function avvia() {
   const OCCHI = { lato: 0.19, su: 0.1, giu: 0.085, animazione: 0.75 };
 
   function sguardo(dt) {
-    const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" && !racconto ? (parla() ? 0.45 : 1) : 0;
+    const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" && gesto !== "lis" && !racconto ? (parla() ? 0.45 : 1) : 0;
     const k = 1 - Math.exp(-dt / 0.22);
     mira.x += (mira.vx * attivo - mira.x) * k;
     mira.y += (mira.vy * attivo - mira.y) * k;
@@ -294,6 +294,7 @@ async function avvia() {
   }
   mixer.addEventListener("finished", (e) => {
     if (e.action !== attivo) return;
+    if (gesto === "lis") lis?.finita();
     const eraRacconto = Boolean(racconto);
     gesto = racconto = null;
     passaA(base(), eraRacconto ? 0.4 : 0.5);
@@ -391,13 +392,63 @@ async function avvia() {
     for (const o of orme) macchia(p, w, h, o.x + 0.008, o.z, 0.078 + 0.03 * o.su, 0.017 + 0.005 * o.su, OMBRE.contatto * (1 - 0.75 * o.su));
   }
 
+  /* --- entrata: arriva da dietro camminando, un passo di lato, si raddrizza e saluta --- */
+  const ENTRATA = { dura: 1.5, passo: 1.3, x: -0.3, z: -1.05, giro: 0.42 };
+  const luceFerma = chiave.position.clone();
+  const miraFerma = chiave.target.position.clone();
+  let entrata = null; // null: nessuna; altrimenti secondi trascorsi (negativi: aspetta che si chiuda la scelta della lingua)
+  let velo = 1;
+  let dopoGuida = false;
+  const pagina = document.documentElement;
+  const aperto = (id) => {
+    const strato = document.getElementById(id);
+    return Boolean(strato && !strato.classList.contains("is-hidden") && !strato.hidden && strato.getClientRects().length);
+  };
+  const eroe = posti.find((p) => p.img.id === "hero-mascot");
+  const coperta = () => pagina.classList.contains("tp-splash-lock") || aperto("onboarding-overlay") || aperto("guide-layer") || !eroe.inVista;
+  let libera = 0; // da quanto la prima schermata è sgombra
+  function entra(dt) {
+    if (entrata < 0) {
+      /* Chi arriva dalla guida o dalla mappa vede subito la mascotte dov'è; l'entrata aspetta la prima schermata. */
+      if (parla() || posti.some((p) => p !== eroe && p.inVista && p.img.offsetWidth && !aperto("onboarding-overlay"))) {
+        entrata = null;
+        velo = 1;
+        return;
+      }
+      libera = coperta() ? 0 : libera + dt;
+      if (libera < 0.35 && (libera === 0 || dopoGuida)) {
+        dopoGuida = dopoGuida || coperta();
+        return;
+      }
+      entrata = 0;
+      gesto = "entrata";
+      passaA("cammina", 0);
+      attivo.timeScale = ENTRATA.passo;
+    }
+    entrata += dt;
+    const u = stringi(entrata / ENTRATA.dura);
+    const resta = (1 - u) ** 2 * (1 + 0.6 * u); // rallenta negli ultimi passi
+    modello.position.set(ENTRATA.x * resta, 0, ENTRATA.z * resta);
+    modello.rotation.y = ENTRATA.giro * morbido(1 - u) * (1 - 0.15 * u);
+    chiave.position.copy(luceFerma).add(modello.position);
+    chiave.target.position.copy(miraFerma).add(modello.position);
+    velo = morbido(stringi(entrata / 0.45));
+    if (gesto === "entrata" && u > 0.8) {
+      gesto = null;
+      if (parla()) passaA(base());
+      else fai("saluto");
+    }
+    if (u === 1) entrata = null;
+  }
+
   function disegna(p) {
     const { width: w, height: h } = p.tela;
     if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false);
-    const sotto = p.busto ? 1 - BUSTO.taglio : 1;
+    const sotto = p.busto ? 1 - (p.taglio ?? BUSTO.taglio) : 1;
     camera.setViewOffset(p.lato, p.lato, (p.lato - w) / 2, p.lato * sotto - h, w, h);
     renderer.render(scena, camera);
     p.penna.clearRect(0, 0, w, h);
+    p.penna.globalAlpha = velo;
     if (!p.busto) ombra(p, w, h);
     p.penna.drawImage(renderer.domElement, 0, 0);
   }
@@ -419,6 +470,7 @@ async function avvia() {
     /* Se parte la voce, il saluto lascia subito il posto al racconto. */
     const ora = parla();
     posti.forEach((p) => p.busto !== undefined && p.passaggio !== document.body.classList.contains("is-transition-audio") && disponi(p));
+    if (gesto === "lis") return;
     if (ora && !parlava && gesto !== "indica") gesto = null;
     parlava = ora;
     if (!ora || base() !== "parla") racconto = null;
@@ -499,8 +551,9 @@ async function avvia() {
   let fermo = false;
 
   function viso(dt) {
-    const inVoce = parla();
-    const daVoce = inVoce ? leggiVoce() : null;
+    const labbra = gesto === "lis" ? segnala() : null;
+    const inVoce = parla() || Boolean(labbra);
+    const daVoce = labbra ?? (inVoce ? leggiVoce() : null);
     const forma = FORME[inVoce ? immagini[0].dataset.mouthFrame : "X"] ?? {};
     const k = 1 - Math.exp(-dt / (daVoce ? 0.012 : 0.05));
     CANALI.forEach((c, i) => {
@@ -557,6 +610,128 @@ async function avvia() {
 
   /* Sotto i 12 fotogrammi al secondo per tre finestre di 3 secondi si torna alle immagini.
      Le pause oltre 1 secondo (scheda in secondo piano, computer in stop) non contano. */
+  /* --- prova LIS (solo Calci, inizio della tappa 1): animazione a parte, scaricata al primo tocco ---
+     Segni ricostruiti da un alfabeto registrato e da un dizionario; vanno verificati da persone sorde. */
+  const FRASE = [
+    ["Benvenuti", "benvenuto", "EEUO"], ["alla Certosa", "CERTOSA", "EOA"], ["di Calci.", "CALCI", "AI"], ["Io", "io", "IO"],
+    ["sono", "nome", "OE"], ["Bruno,", "BRUNO", "UO"], ["un monaco.", "monaco", "OAO"], ["Questa è casa", "casa", "AA"], ["mia.", "mia", "IA"],
+  ];
+  const APERTURA = { A: 0.6, E: 0.4, O: 0.35, I: 0.18, U: 0.12 };
+  let lis = null; // finestra aperta
+  let segni = null;
+  const segnoOra = (t) => segni.findIndex(([da, a]) => t >= da && t < a);
+  /* Movimento delle labbra: solo le vocali della parola, senza voce. */
+  function segnala() {
+    const t = attivo.time;
+    const i = segnoOra(t);
+    lis?.mostra(i, t);
+    if (i < 0) return CANALI.map(() => 0);
+    const [da, a, parola] = segni[i];
+    const vocali = FRASE.find((f) => f[1] === parola)[2];
+    const u = stringi((t - da - 0.15) / Math.min(a - da - 0.2, 0.32 * vocali.length)) * vocali.length;
+    const quale = vocali[Math.floor(u)];
+    const forza = quale ? Math.sin(Math.PI * (u % 1)) ** 0.6 : 0;
+    return CANALI.map((c) => (c === quale ? 0.8 * forza : c === "apri" ? (APERTURA[quale] ?? 0) * forza : c === "parla" ? 0.4 * forza : 0));
+  }
+  function apriLis() {
+    const finestra = document.createElement("dialog");
+    finestra.className = "lis-prova";
+    finestra.lang = "it";
+    finestra.setAttribute("aria-labelledby", "lis-titolo");
+    finestra.innerHTML = `
+      <div class="lis-testa"><h2 id="lis-titolo">Padre Bruno in LIS</h2><button type="button" class="lis-chiudi" aria-label="Chiudi">×</button></div>
+      <div class="lis-palco"><canvas role="img" aria-label="Padre Bruno segna in LIS l'inizio della tappa 1"></canvas><p class="lis-segno" aria-hidden="true"></p></div>
+      <p class="lis-frase">${FRASE.map(([testo, parola]) => `<span data-segno="${parola}">${testo}</span>`).join(" ")}</p>
+      <div class="lis-comandi"><button type="button" class="lis-rivedi">Rivedi</button><button type="button" class="lis-lento" aria-pressed="false">Più lento</button></div>
+      <p class="lis-nota">Prova tecnica sull'inizio della tappa 1. I segni non sono ancora stati verificati da persone sorde.</p>`;
+    document.body.append(finestra);
+    const tela = finestra.querySelector("canvas");
+    const palco = finestra.querySelector(".lis-palco");
+    const segno = finestra.querySelector(".lis-segno");
+    const posto = { img: tela, tela, penna: tela.getContext("2d"), busto: true, taglio: 0.345, lato: 0 };
+    const prendiMisure = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const alta = Math.round(palco.clientHeight * dpr);
+      if (!alta) return;
+      posto.lato = Math.round(alta / 0.67);
+      misura(posto, Math.round(palco.clientWidth * dpr), alta);
+    };
+    const misure = new ResizeObserver(prendiMisure);
+    let lento = false;
+    let scritto = "";
+    const parti = () => {
+      gesto = "lis";
+      racconto = null;
+      if (attivo === clip.lis) attivo = null;
+      passaA("lis", 0.35);
+      attivo.timeScale = lento ? 0.55 : 1;
+    };
+    lis = {
+      posto,
+      mostra(i, t) {
+        const [da, , parola, glossa] = segni[i] ?? [0, 0, "", ""];
+        const lettere = glossa.includes("-") ? glossa.split("-") : null;
+        const k = lettere ? Math.max(0, Math.min(lettere.length - 1, Math.floor((t - da - 0.08) / 0.6))) : 0;
+        const testo = parola + k;
+        if (testo === scritto) return;
+        scritto = testo;
+        segno.innerHTML = lettere ? lettere.map((l, n) => (n === k ? `<b>${l}</b>` : `<i>${l}</i>`)).join("") : glossa && `<b>${glossa}</b>`;
+        for (const s of finestra.querySelectorAll("[data-segno]")) s.classList.toggle("ora", s.dataset.segno === parola);
+      },
+      finita() {
+        lis?.mostra(-1, 0);
+      },
+    };
+    finestra.querySelector(".lis-chiudi").onclick = () => finestra.close();
+    finestra.querySelector(".lis-rivedi").onclick = parti;
+    finestra.querySelector(".lis-lento").onclick = (e) => {
+      lento = !lento;
+      e.currentTarget.setAttribute("aria-pressed", String(lento));
+      if (gesto === "lis") attivo.timeScale = lento ? 0.55 : 1;
+      else parti();
+    };
+    finestra.addEventListener("click", (e) => e.target === finestra && finestra.close());
+    finestra.addEventListener("close", () => {
+      misure.disconnect();
+      lis = null;
+      if (gesto === "lis") gesto = null;
+      passaA(base(), 0.3);
+      finestra.remove();
+    });
+    for (const a of document.querySelectorAll("audio")) a.pause();
+    finestra.showModal();
+    misure.observe(palco);
+    prendiMisure();
+    parti();
+  }
+  function pulsanteLis() {
+    const barra = document.querySelector(".header-actions");
+    if (!barra || document.documentElement.dataset.tpTheme !== "calci") return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lis-bottone";
+    b.textContent = "LIS";
+    b.setAttribute("aria-label", "Guarda la prova in Lingua dei Segni Italiana");
+    b.addEventListener("click", async () => {
+      if (lis || b.disabled) return;
+      b.disabled = true;
+      try {
+        if (!segni) {
+          const [moto, dati] = await Promise.all([new T.GLTFLoader().loadAsync(url("lis.glb")), fetch(url("lis.json")).then((x) => x.json())]);
+          clip.lis = mixer.clipAction(moto.animations.find((a) => a.name === "lis"));
+          segni = dati.segni;
+        }
+        if (!fermo) apriLis();
+      } catch (errore) {
+        console.warn("Prova LIS non disponibile:", errore);
+      }
+      b.disabled = false;
+    });
+    const misuraTesto = document.getElementById("text-size-picker");
+    if (misuraTesto) misuraTesto.after(b);
+    else barra.prepend(b);
+  }
+
   let tempo = 0;
   let quadri = 0;
   let lente = 0;
@@ -580,8 +755,11 @@ async function avvia() {
     if (document.hidden || dt < 1 / FPS - 0.004) return;
     ultimo = ora;
     if (troppoLento(dt)) return spegni();
+    if (entrata !== null) entra(Math.min(dt, 0.1));
+    if (!velo) return; // aspetta di entrare
     aggiorna(Math.min(dt, 0.1));
     renderer.shadowMap.needsUpdate = true;
+    if (lis?.posto.lato) return disegna(lis.posto);
     for (const p of posti) {
       if (p.inVista && p.lato && p.img.offsetWidth) disegna(p);
     }
@@ -591,6 +769,7 @@ async function avvia() {
     fermo = true;
     document.documentElement.classList.remove("mascotte-3d");
     osserva.disconnect();
+    document.querySelectorAll(".lis-prova, .lis-bottone").forEach((n) => n.remove());
     posti.forEach((p) => p.tela.remove());
     renderer.dispose();
   }
@@ -627,14 +806,20 @@ async function avvia() {
   renderer.render(scena, camera);
   await schedaPronta();
   if (fermo) return;
+  /* Entra camminando solo se nessuno l'ha ancora vista e la prima schermata è davanti agli occhi. */
+  if (pagina.classList.contains("arrivo-3d") && !parla() && window.scrollY < 200 && eroe?.img.offsetWidth) {
+    entrata = -1;
+    velo = 0;
+  }
   posti.forEach((p) => p.lato && disegna(p));
   await schedaPronta();
   if (fermo) return;
-  document.documentElement.classList.add("mascotte-3d");
+  pagina.classList.add("mascotte-3d");
+  pagina.classList.remove("arrivo-3d");
   liberaSpillo();
+  pulsanteLis();
   requestAnimationFrame(ciclo);
-  /* Saluto d'ingresso, se il visitatore non ha già premuto play. */
-  window.setTimeout(() => !parla() && fai("saluto"), 700);
+  if (entrata === null) window.setTimeout(() => !parla() && fai("saluto"), 700);
 }
 
 /* Mappa sul telefono: la mascotte è grande e il pannello copre il fondo. Prima di ogni spostamento l'inquadratura
@@ -693,9 +878,15 @@ function liberaSpillo() {
   window.addEventListener("resize", controlla);
 }
 
+/* L'immagine ferma torna subito visibile se il 3D non parte. */
+const mostraFerma = () => {
+  document.documentElement.classList.remove("arrivo-3d");
+};
 if (adatto()) {
-  const parti = () => avvia().catch((errore) => console.warn("Mascotte 3D non disponibile:", errore));
-  const calma = () => ("requestIdleCallback" in window ? requestIdleCallback(parti, { timeout: 2500 }) : setTimeout(parti, 400));
-  if (document.readyState === "complete") calma();
-  else window.addEventListener("load", calma, { once: true });
-}
+  const parti = () => avvia().catch((errore) => {
+    mostraFerma();
+    console.warn("Mascotte 3D non disponibile:", errore);
+  });
+  if ("requestIdleCallback" in window) requestIdleCallback(parti, { timeout: 500 });
+  else setTimeout(parti, 150);
+} else mostraFerma();
