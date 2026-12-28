@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-entrata";
+const VERSIONE = "20261228-lis";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -294,7 +294,6 @@ async function avvia() {
   }
   mixer.addEventListener("finished", (e) => {
     if (e.action !== attivo) return;
-    if (gesto === "lis") lis?.finita();
     const eraRacconto = Boolean(racconto);
     gesto = racconto = null;
     passaA(base(), eraRacconto ? 0.4 : 0.5);
@@ -326,17 +325,23 @@ async function avvia() {
     /* Nel lettore, sul telefono e nel pannello accanto alla mappa, la mascotte sta davanti alla foto a mezzo busto: viso e mani si leggono.
        Durante il passaggio fra due tappe cammina, quindi torna intera. */
     p.busto = p.img.id === "detail-mascot-image" && (telefono.matches || Boolean(p.img.closest(".is-map-panel"))) && !document.body.classList.contains("is-transition-audio");
+    /* In LIS, in prima schermata: a mezzo busto, più grande e più largo, perché le mani si leggano. */
+    const inLis = Boolean(lis) && p === eroe;
+    const taglia = inLis ? LIS : BUSTO;
+    p.busto ||= inLis;
+    p.taglio = taglia.taglio;
     p.tela.classList.toggle("a-busto", p.busto);
     if (p.busto) {
-      const largo = w * BUSTO.largo;
+      const largo = Math.min(w * taglia.largo, document.documentElement.clientWidth);
       Object.assign(p.tela.style, {
         width: `${largo}px`,
         height: `${h}px`,
         left: `${p.img.offsetLeft + (w - largo) / 2}px`,
         top: `${p.img.offsetTop}px`,
       });
-      p.lato = Math.min(900, Math.round((h * dpr) / BUSTO.visto));
-      misura(p, Math.round((p.lato * BUSTO.visto * largo) / h), Math.round(p.lato * BUSTO.visto));
+      if (inLis) Object.assign(cartello.style, { left: p.tela.style.left, top: p.tela.style.top, width: `${largo}px`, height: `${h}px` });
+      p.lato = Math.min(900, Math.round((h * dpr) / taglia.visto));
+      misura(p, Math.round((p.lato * taglia.visto * largo) / h), Math.round(p.lato * taglia.visto));
       return;
     }
     const lato = getComputedStyle(p.img).objectFit === "cover" ? Math.max(w, h) : Math.min(w, h);
@@ -444,7 +449,7 @@ async function avvia() {
   function disegna(p) {
     const { width: w, height: h } = p.tela;
     if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false);
-    const sotto = p.busto ? 1 - (p.taglio ?? BUSTO.taglio) : 1;
+    const sotto = p.busto ? 1 - p.taglio : 1;
     camera.setViewOffset(p.lato, p.lato, (p.lato - w) / 2, p.lato * sotto - h, w, h);
     renderer.render(scena, camera);
     p.penna.clearRect(0, 0, w, h);
@@ -551,9 +556,8 @@ async function avvia() {
   let fermo = false;
 
   function viso(dt) {
-    const labbra = gesto === "lis" ? segnala() : null;
-    const inVoce = parla() || Boolean(labbra);
-    const daVoce = labbra ?? (inVoce ? leggiVoce() : null);
+    const inVoce = parla();
+    const daVoce = inVoce ? leggiVoce() : null;
     const forma = FORME[inVoce ? immagini[0].dataset.mouthFrame : "X"] ?? {};
     const k = 1 - Math.exp(-dt / (daVoce ? 0.012 : 0.05));
     CANALI.forEach((c, i) => {
@@ -600,6 +604,8 @@ async function avvia() {
 
   function aggiorna(dt) {
     copione();
+    segui(dt);
+    for (const pezzo of rotolo) pezzo.visible = gesto !== "lis";
     viso(dt);
     riprendiPosa();
     mixer.update(dt);
@@ -610,126 +616,125 @@ async function avvia() {
 
   /* Sotto i 12 fotogrammi al secondo per tre finestre di 3 secondi si torna alle immagini.
      Le pause oltre 1 secondo (scheda in secondo piano, computer in stop) non contano. */
-  /* --- prova LIS (solo Calci, inizio della tappa 1): animazione a parte, scaricata al primo tocco ---
-     Segni ricostruiti da un alfabeto registrato e da un dizionario; vanno verificati da persone sorde. */
-  const FRASE = [
-    ["Benvenuti", "benvenuto", "EEUO"], ["alla Certosa", "CERTOSA", "EOA"], ["di Calci.", "CALCI", "AI"], ["Io", "io", "IO"],
-    ["sono", "nome", "OE"], ["Bruno,", "BRUNO", "UO"], ["un monaco.", "monaco", "OAO"], ["Questa è casa", "casa", "AA"], ["mia.", "mia", "IA"],
-  ];
-  const APERTURA = { A: 0.6, E: 0.4, O: 0.35, I: 0.18, U: 0.12 };
-  let lis = null; // finestra aperta
+  /* --- prova LIS: in prima schermata la mascotte segna tutta la tappa 1 insieme alla voce. ---
+     L'animazione è a parte e si scarica quando serve; il suo orologio è quello dell'audio, quindi pausa, salti e velocità restano allineati.
+     Segni ricostruiti da dizionari: vanno verificati da persone sorde. */
+  const LIS = { visto: 0.7, taglio: 0.335, largo: 1.62 };
+  const UMORI_LIS = {
+    "PERCHÉ": "P", COSA: "P", DOMANDARE: "P", DIFFICILE: "E", GUERRA: "E", ROMPERE: "E", NO: "E", MAI: "E", FORTE: "E",
+    SORPRESA: "M", GRANDE: "M", CUPOLA: "M", ALTO: "M", BELLO: "G", BENVENUTO: "G", INSIEME: "G", VINCERE: "G", INCONTRARE: "S", TRANQUILLO: "F", PREGARE: "T", SILENZIO: "T",
+  };
+  let lis = null; // attiva: { audio, traccia, tempo }
   let segni = null;
-  const segnoOra = (t) => segni.findIndex(([da, a]) => t >= da && t < a);
-  /* Movimento delle labbra: solo le vocali della parola, senza voce. */
-  function segnala() {
-    const t = attivo.time;
-    const i = segnoOra(t);
-    lis?.mostra(i, t);
-    if (i < 0) return CANALI.map(() => 0);
-    const [da, a, parola] = segni[i];
-    const vocali = FRASE.find((f) => f[1] === parola)[2];
-    const u = stringi((t - da - 0.15) / Math.min(a - da - 0.2, 0.32 * vocali.length)) * vocali.length;
-    const quale = vocali[Math.floor(u)];
-    const forza = quale ? Math.sin(Math.PI * (u % 1)) ** 0.6 : 0;
-    return CANALI.map((c) => (c === quale ? 0.8 * forza : c === "apri" ? (APERTURA[quale] ?? 0) * forza : c === "parla" ? 0.4 * forza : 0));
+  let moto = null; // promessa dell'animazione
+  let pulsante = null;
+  const rotolo = [];
+  modello.traverse((nodo) => nodo.isMesh && ["Pergamena", "Nastro"].includes(nodo.material.name) && rotolo.push(nodo));
+  const cartello = document.createElement("div");
+  cartello.className = "lis-scritte";
+  cartello.setAttribute("aria-hidden", "true");
+  cartello.innerHTML = '<p class="lis-segno"></p><p class="lis-nota">Prova: segni non ancora verificati da persone sorde</p>';
+  const scritta = cartello.firstChild;
+
+  function caricaLis() {
+    moto ??= Promise.all([new T.GLTFLoader().loadAsync(url("lis.glb")), fetch(url("lis.json")).then((r) => r.json())])
+      .then(([file, dati]) => {
+        clip.lis = mixer.clipAction(file.animations.find((a) => a.name === "lis"));
+        segni = dati.segni;
+      })
+      .catch((errore) => {
+        moto = null;
+        throw errore;
+      });
+    return moto;
   }
-  function apriLis() {
-    const finestra = document.createElement("dialog");
-    finestra.className = "lis-prova";
-    finestra.lang = "it";
-    finestra.setAttribute("aria-labelledby", "lis-titolo");
-    finestra.innerHTML = `
-      <div class="lis-testa"><h2 id="lis-titolo">Padre Bruno in LIS</h2><button type="button" class="lis-chiudi" aria-label="Chiudi">×</button></div>
-      <div class="lis-palco"><canvas role="img" aria-label="Padre Bruno segna in LIS l'inizio della tappa 1"></canvas><p class="lis-segno" aria-hidden="true"></p></div>
-      <p class="lis-frase">${FRASE.map(([testo, parola]) => `<span data-segno="${parola}">${testo}</span>`).join(" ")}</p>
-      <div class="lis-comandi"><button type="button" class="lis-rivedi">Rivedi</button><button type="button" class="lis-lento" aria-pressed="false">Più lento</button></div>
-      <p class="lis-nota">Prova tecnica sull'inizio della tappa 1. I segni non sono ancora stati verificati da persone sorde.</p>`;
-    document.body.append(finestra);
-    const tela = finestra.querySelector("canvas");
-    const palco = finestra.querySelector(".lis-palco");
-    const segno = finestra.querySelector(".lis-segno");
-    const posto = { img: tela, tela, penna: tela.getContext("2d"), busto: true, taglio: 0.345, lato: 0 };
-    const prendiMisure = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const alta = Math.round(palco.clientHeight * dpr);
-      if (!alta) return;
-      posto.lato = Math.round(alta / 0.67);
-      misura(posto, Math.round(palco.clientWidth * dpr), alta);
-    };
-    const misure = new ResizeObserver(prendiMisure);
-    let lento = false;
-    let scritto = "";
-    const parti = () => {
+  let scritto = "";
+  function scrivi(testo) {
+    if (testo === scritto) return;
+    scritto = testo;
+    scritta.innerHTML = testo;
+  }
+  /* Una volta per fotogramma: tiene i segni sul punto della voce e scrive il segno in corso sopra la mascotte. */
+  function segui(dt) {
+    if (!lis) return;
+    const a = lis.audio;
+    if (a.ended || !a.isConnected || nomeTraccia(a) !== lis.traccia || (audio !== a && audio && !audio.paused)) return finisciLis();
+    const segna = clip.lis && !a.paused;
+    if (segna && gesto !== "lis") {
       gesto = "lis";
       racconto = null;
-      if (attivo === clip.lis) attivo = null;
+      lis.tempo = a.currentTime;
       passaA("lis", 0.35);
-      attivo.timeScale = lento ? 0.55 : 1;
-    };
-    lis = {
-      posto,
-      mostra(i, t) {
-        const [da, , parola, glossa] = segni[i] ?? [0, 0, "", ""];
-        const lettere = glossa.includes("-") ? glossa.split("-") : null;
-        const k = lettere ? Math.max(0, Math.min(lettere.length - 1, Math.floor((t - da - 0.08) / 0.6))) : 0;
-        const testo = parola + k;
-        if (testo === scritto) return;
-        scritto = testo;
-        segno.innerHTML = lettere ? lettere.map((l, n) => (n === k ? `<b>${l}</b>` : `<i>${l}</i>`)).join("") : glossa && `<b>${glossa}</b>`;
-        for (const s of finestra.querySelectorAll("[data-segno]")) s.classList.toggle("ora", s.dataset.segno === parola);
-      },
-      finita() {
-        lis?.mostra(-1, 0);
-      },
-    };
-    finestra.querySelector(".lis-chiudi").onclick = () => finestra.close();
-    finestra.querySelector(".lis-rivedi").onclick = parti;
-    finestra.querySelector(".lis-lento").onclick = (e) => {
-      lento = !lento;
-      e.currentTarget.setAttribute("aria-pressed", String(lento));
-      if (gesto === "lis") attivo.timeScale = lento ? 0.55 : 1;
-      else parti();
-    };
-    finestra.addEventListener("click", (e) => e.target === finestra && finestra.close());
-    finestra.addEventListener("close", () => {
-      misure.disconnect();
-      lis = null;
-      if (gesto === "lis") gesto = null;
-      passaA(base(), 0.3);
-      finestra.remove();
-    });
-    for (const a of document.querySelectorAll("audio")) a.pause();
-    finestra.showModal();
-    misure.observe(palco);
-    prendiMisure();
-    parti();
+      attivo.timeScale = 0;
+    } else if (!segna && gesto === "lis") riposa();
+    if (gesto !== "lis") return;
+    /* currentTime avanza a scatti su alcuni telefoni: si va avanti da soli e ci si riallinea piano. */
+    lis.tempo += dt * a.playbackRate;
+    const scarto = a.currentTime - lis.tempo;
+    lis.tempo += Math.abs(scarto) > 0.25 ? scarto : scarto * 0.12;
+    attivo.time = Math.min(lis.tempo, attivo.getClip().duration - 0.01);
+    const [da, fino, , glossa] = segni.findLast(([inizio, fine]) => lis.tempo >= inizio + 0.25 * Math.min(1, fine - inizio)) ?? [0, 0, "", ""];
+    if (!glossa || lis.tempo > fino + 0.6) return scrivi("");
+    umore = UMORI_LIS[glossa] ? { ...umore, ...UMORI[UMORI_LIS[glossa]] } : umore;
+    if (!glossa.includes("-")) return scrivi(`<b>${glossa}</b>`);
+    const lettere = glossa.split("-");
+    const k = stringi(Math.floor(((lis.tempo - da) / (fino - da)) * (lettere.length + 0.32) - 0.1), 0, lettere.length - 1);
+    scrivi(lettere.map((l, n) => (n === k ? `<b>${l}</b>` : `<i>${l}</i>`)).join(""));
+  }
+  function riposa() {
+    gesto = null;
+    parlava = parla();
+    scrivi("");
+    passaA(base(), 0.4);
+  }
+  function finisciLis() {
+    lis = null;
+    if (gesto === "lis") riposa();
+    pagina.classList.remove("lis-in-corso");
+    pulsante.setAttribute("aria-pressed", "false");
+    disponi(eroe);
+  }
+  async function avviaLis() {
+    const prima = tappe[0];
+    const suonata = audio && audio.isConnected && activeStopNumber === prima.numero && !audio.ended ? audio : null;
+    /* La voce parte dentro il clic: i telefoni non la lasciano partire dopo un'attesa. */
+    if (!suonata || selectedLanguageByStop.get(prima.numero) !== "it") {
+      selectedLanguageByStop.set(prima.numero, "it");
+      focusStop(prima, { autoplay: true, openOverlay: false, skipFly: true });
+    } else if (suonata.paused) playCurrentRenderedAudio();
+    const voce = getActiveAudio();
+    if (!voce) return;
+    lis = { audio: voce, traccia: nomeTraccia(voce), tempo: 0 };
+    pulsante.setAttribute("aria-pressed", "true");
+    pagina.classList.add("lis-in-corso");
+    disponi(eroe);
+    if (eroe.img.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: "smooth" });
+    try {
+      await caricaLis();
+    } catch (errore) {
+      console.warn("Prova LIS non disponibile:", errore);
+      if (lis) finisciLis();
+    }
   }
   function pulsanteLis() {
     const barra = document.querySelector(".header-actions");
-    if (!barra || document.documentElement.dataset.tpTheme !== "calci") return;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "lis-bottone";
-    b.textContent = "LIS";
-    b.setAttribute("aria-label", "Guarda la prova in Lingua dei Segni Italiana");
-    b.addEventListener("click", async () => {
-      if (lis || b.disabled) return;
-      b.disabled = true;
-      try {
-        if (!segni) {
-          const [moto, dati] = await Promise.all([new T.GLTFLoader().loadAsync(url("lis.glb")), fetch(url("lis.json")).then((x) => x.json())]);
-          clip.lis = mixer.clipAction(moto.animations.find((a) => a.name === "lis"));
-          segni = dati.segni;
-        }
-        if (!fermo) apriLis();
-      } catch (errore) {
-        console.warn("Prova LIS non disponibile:", errore);
-      }
-      b.disabled = false;
+    if (!barra || !eroe || typeof focusStop !== "function" || typeof tappe === "undefined") return;
+    eroe.tela.parentElement.append(cartello);
+    pulsante = document.createElement("button");
+    pulsante.type = "button";
+    pulsante.className = "lis-bottone";
+    pulsante.textContent = "LIS";
+    pulsante.setAttribute("aria-label", "Ascolta la tappa 1 in Lingua dei Segni Italiana");
+    pulsante.setAttribute("aria-pressed", "false");
+    pulsante.addEventListener("pointerenter", () => caricaLis().catch(() => {}));
+    pulsante.addEventListener("click", () => {
+      if (!lis) return avviaLis();
+      lis.audio.pause();
+      finisciLis();
     });
     const misuraTesto = document.getElementById("text-size-picker");
-    if (misuraTesto) misuraTesto.after(b);
-    else barra.prepend(b);
+    if (misuraTesto) misuraTesto.after(pulsante);
+    else barra.prepend(pulsante);
   }
 
   let tempo = 0;
@@ -759,7 +764,6 @@ async function avvia() {
     if (!velo) return; // aspetta di entrare
     aggiorna(Math.min(dt, 0.1));
     renderer.shadowMap.needsUpdate = true;
-    if (lis?.posto.lato) return disegna(lis.posto);
     for (const p of posti) {
       if (p.inVista && p.lato && p.img.offsetWidth) disegna(p);
     }
@@ -769,7 +773,8 @@ async function avvia() {
     fermo = true;
     document.documentElement.classList.remove("mascotte-3d");
     osserva.disconnect();
-    document.querySelectorAll(".lis-prova, .lis-bottone").forEach((n) => n.remove());
+    document.querySelectorAll(".lis-scritte, .lis-bottone").forEach((n) => n.remove());
+    pagina.classList.remove("lis-in-corso");
     posti.forEach((p) => p.tela.remove());
     renderer.dispose();
   }
