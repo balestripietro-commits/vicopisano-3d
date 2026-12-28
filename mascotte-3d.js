@@ -374,10 +374,32 @@ async function avvia() {
   aggiorna(0);
   /* Il disegno 2D resta finché il 3D non è davvero pronto: niente vuoti sui telefoni lenti. */
   await renderer.compileAsync(scena, camera);
-  posti.forEach((p) => p.lato && disegna(p));
+  /* Una texture alla volta, e attesa della scheda grafica senza fermare la pagina. */
   const contesto = renderer.getContext();
-  contesto.readPixels(0, 0, 1, 1, contesto.RGBA, contesto.UNSIGNED_BYTE, new Uint8Array(4));
-  await new Promise((fatto) => requestAnimationFrame(() => requestAnimationFrame(fatto)));
+  const pausa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
+  const schedaPronta = async () => {
+    const segnale = contesto.fenceSync(contesto.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    contesto.flush();
+    for (let i = 0; i < 400 && !fermo; i += 1) {
+      await pausa(25);
+      if (!segnale || contesto.getSyncParameter(segnale, contesto.SYNC_STATUS) === contesto.SIGNALED) break;
+    }
+    contesto.deleteSync(segnale);
+  };
+  const immaginiModello = new Set();
+  modello.traverse((nodo) => {
+    for (const valore of Object.values(nodo.material ?? {})) if (valore?.isTexture) immaginiModello.add(valore);
+  });
+  for (const texture of immaginiModello) {
+    renderer.initTexture(texture);
+    await schedaPronta();
+  }
+  renderer.setSize(8, 8, false);
+  renderer.render(scena, camera);
+  await schedaPronta();
+  if (fermo) return;
+  posti.forEach((p) => p.lato && p.inVista && disegna(p));
+  await schedaPronta();
   if (fermo) return;
   document.documentElement.classList.add("mascotte-3d");
   requestAnimationFrame(ciclo);
