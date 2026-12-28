@@ -4,7 +4,7 @@
    - gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-ombre1";
+const VERSIONE = "20261228-bocca2";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -52,7 +52,10 @@ async function avvia() {
     .filter(Boolean);
   if (!immagini.length) return;
 
-  const T = await import(`./${url("three-ridotto.js")}`);
+  const [T, { boccaDisegnata }] = await Promise.all([
+    import(`./${url("three-ridotto.js")}`),
+    import(`./${url("bocca-disegnata.js")}`),
+  ]);
   const gltf = await new T.GLTFLoader().loadAsync(url("mascotte.glb"));
 
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
@@ -64,24 +67,29 @@ async function avvia() {
   scena.add(modello);
   /* Ogni forma del viso, da qualunque pezzo provenga: nome -> [mesh, indice]. */
   const forme = new Map();
+  /* La bocca non è una forma del modello: la disegna bocca-disegnata.js con gli stessi pesi. */
+  let disegnaBocca = () => {};
+  const pesi = {};
   modello.traverse((nodo) => {
     if (!nodo.isMesh) return;
     nodo.frustumCulled = false;
     if (nodo.material.map) nodo.material.map.anisotropy = 4;
-    /* L'interno della bocca prende luce uniforme: così non se ne vedono le facce. */
-    if (nodo.material.name === "Cavo") {
+    /* L'interno delle maniche prende luce uniforme: rivolto in basso sembrava un buco scuro. */
+    if (nodo.material.name === "Fodera") {
       nodo.material.onBeforeCompile = (s) => {
         const riga = "#include <normal_fragment_begin>";
         s.fragmentShader = s.fragmentShader.replace(riga, `${riga}\nnormal = vec3(0.0, 0.0, 1.0);`);
       };
-      nodo.material.customProgramCacheKey = () => "Cavo";
+      nodo.material.customProgramCacheKey = () => "Fodera";
     }
+    if (nodo.material.name.startsWith("Bocca disegnata")) disegnaBocca = boccaDisegnata(nodo);
     for (const [nome, i] of Object.entries(nodo.morphTargetDictionary ?? {})) {
       if (!forme.has(nome)) forme.set(nome, []);
       forme.get(nome).push([nodo, i]);
     }
   });
   const metti = (nome, valore) => {
+    pesi[nome] = valore;
     for (const [nodo, i] of forme.get(nome) ?? []) nodo.morphTargetInfluences[i] = valore;
   };
 
@@ -110,7 +118,7 @@ async function avvia() {
   Object.assign(ombre.camera, { left: -0.62, right: 0.62, top: 0.72, bottom: -0.62, near: 0.8, far: 5 });
   Object.assign(ombre, { radius: OMBRE.bordo, intensity: OMBRE.corpo, bias: -0.0006, normalBias: 0.012 });
   modello.traverse((nodo) => {
-    if (!nodo.isMesh || /Iride|Riflesso|Cavo|Lingua|Ciglio/.test(nodo.material.name)) return;
+    if (!nodo.isMesh || /Iride|Riflesso|Fodera|Ciglio/.test(nodo.material.name)) return;
     nodo.receiveShadow = true;
     nodo.castShadow = /Corpo|Pergamena|Nastro/.test(nodo.material.name);
   });
@@ -395,6 +403,7 @@ async function avvia() {
     metti("socchiusa", c < 0.34 ? fra(0, 0.34) : 1 - fra(0.34, 0.59));
     metti("mezza", c < 0.59 ? fra(0.34, 0.59) : 1 - fra(0.59, 1));
     metti("chiusa", fra(0.59, 1));
+    disegnaBocca(pesi);
   }
 
   function aggiorna(dt) {

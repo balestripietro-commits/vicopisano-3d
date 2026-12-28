@@ -12,6 +12,7 @@ Differenze dal sito ufficiale:
 
 - **Modello**: `assets/mascotte-3d/mascotte.glb` (circa 3 MB, texture comprese), caricato a pagina ferma. Animazioni: attesa, parla (26 secondi di gesti diversi), saluto, indica, esulta, cammina.
 - **Labiale**: per le tracce italiane `assets/mascotte-3d/voce/<traccia>.json` contiene i suoni veri della voce, allineati al testo (14 canali, 30 valori al secondo). Le altre lingue usano i cue A-H e X di `audio/cues/`.
+- **Bocca**: non è nel modello, la disegna `assets/mascotte-3d/bocca-disegnata.js` sul viso liscio, seguendo gli stessi suoni. Niente denti.
 - **Ripiego**: senza WebGL 2, con movimento ridotto, risparmio dati o 2 GB di memoria o meno restano le nove immagini di `assets/mascotte-mouth/`, fatte con lo stesso modello.
 - **Sicurezza**: la CSP ammette `blob:` in `connect-src`, perché le texture stanno dentro il modello.
 - Se cambia un MP3 italiano va rigenerato il suo file voce; se non si può, cancellarlo: la mascotte torna ai cue.
