@@ -15,9 +15,9 @@
   .intro-portrait { width: min(100%, 380px); max-height: 420px; }
 }
 @media (max-width: 860px) {
-  .intro-portrait { width: clamp(200px, 62vw, 320px); max-height: 320px; }
+  .intro-portrait { width: 100%; max-height: 320px; }
   .intro-visual { justify-content: center; }
-  .mascot-motion-shell--hero { width: auto; margin-inline: auto; }
+  .mascot-motion-shell--hero { flex: none; width: clamp(200px, 62vw, 320px); margin-inline: auto; }
 }
 /* Spazio riservato prima che l'immagine arrivi: la pagina non salta. */
 .intro-portrait { aspect-ratio: 1; }
