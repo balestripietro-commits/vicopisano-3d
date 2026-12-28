@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-velo";
+const VERSIONE = "20261228-mappa";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -631,9 +631,66 @@ async function avvia() {
   await schedaPronta();
   if (fermo) return;
   document.documentElement.classList.add("mascotte-3d");
+  liberaSpillo();
   requestAnimationFrame(ciclo);
   /* Saluto d'ingresso, se il visitatore non ha già premuto play. */
   window.setTimeout(() => !parla() && fai("saluto"), 700);
+}
+
+/* Mappa sul telefono: la mascotte è grande e il pannello copre il fondo. Prima di ogni spostamento l'inquadratura
+   si corregge perché lo spillo della tappa in ascolto resti nell'area libera, a destra della mascotte. */
+function liberaSpillo() {
+  if (typeof map === "undefined" || typeof tappe === "undefined" || typeof clampMapCameraCenter !== "function") return;
+  const pannello = document.querySelector("#player-overlay .player-sheet");
+  const guida = document.querySelector(".map-explore-mascot");
+  const didascalia = document.getElementById("map-live-caption");
+  const attiva = () => document.getElementById("player-overlay")?.classList.contains("is-mobile-map-player");
+  const spillo = () => {
+    const t = tappe.find((x) => x.numero === activeStopNumber);
+    return t && L.latLng(t.latitudine, t.longitudine);
+  };
+  /* Dove cadrebbe lo spillo e dove deve stare: misure che non dipendono dalle animazioni in corso. */
+  const spazio = () => {
+    const { x: largo, y: alto } = map.getSize();
+    const fondo = Math.min(alto, window.innerHeight - pannello.offsetHeight - map.getContainer().getBoundingClientRect().top);
+    const cima = didascalia && !didascalia.hidden ? didascalia.offsetTop + didascalia.offsetHeight : 96;
+    return { largo, alto, fondo, cima: Math.min(cima + 48, fondo - 70), sinistra: guida.offsetWidth, testa: fondo - 12 - guida.offsetHeight };
+  };
+  const coperto = (q, a) =>
+    q.x < 24 || q.x > a.largo - 24 || q.y < a.cima || q.y > a.fondo - 16 || (q.x < a.sinistra + 12 && q.y > a.testa);
+  const punto = (centro, zoom) =>
+    map.project(spillo(), zoom).subtract(map.project(L.latLng(centro), zoom)).add(map.getSize().divideBy(2));
+  const correggi = (centro, zoom) => {
+    const a = spazio();
+    if (!coperto(punto(centro, zoom), a)) return null;
+    const meta = L.point((a.sinistra + a.largo) / 2, (a.cima + a.fondo) / 2);
+    let migliore = null;
+    /* Ai margini della mappa consentita serve avvicinarsi un po' per avere spazio di manovra. */
+    for (let z = zoom; z <= Math.min(zoom + 2, map.getMaxZoom()); z += 0.5) {
+      const c = clampMapCameraCenter(
+        ((p) => [p.lat, p.lng])(map.unproject(map.project(spillo(), z).subtract(meta).add(map.getSize().divideBy(2)), z)), z);
+      migliore = [c, z];
+      if (!coperto(punto(c, z), a)) break;
+    }
+    return migliore;
+  };
+  const vola = map.flyTo;
+  map.flyTo = function (centro, zoom = map.getZoom(), opzioni) {
+    const nuovo = attiva() && spillo() && correggi(centro, zoom);
+    return vola.call(this, ...(nuovo || [centro, zoom]), opzioni);
+  };
+  /* All'apertura della mappa, o quando cambia tappa, nessuno la sposta: controllo a pannello fermo. */
+  let attesa = 0;
+  const controlla = () => {
+    clearTimeout(attesa);
+    attesa = setTimeout(() => {
+      if (attiva() && spillo() && correggi(map.getCenter(), map.getZoom()))
+        map.flyTo(map.getCenter(), map.getZoom(), { animate: !matchMedia("(prefers-reduced-motion: reduce)").matches, duration: 0.6 });
+    }, 750);
+  };
+  new MutationObserver(controlla).observe(document.getElementById("player-overlay"), { attributeFilter: ["class"] });
+  document.addEventListener("play", controlla, true);
+  window.addEventListener("resize", controlla);
 }
 
 if (adatto()) {

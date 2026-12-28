@@ -14,7 +14,7 @@ Differenze dal sito ufficiale:
 - **Labiale**: `assets/mascotte-3d/voce/` contiene i suoni veri della voce, allineati al testo (14 canali, 30 valori al secondo), anche nelle altre 8 lingue (`<traccia>_<lingua>.json`), con pochi intermezzi in arabo e cinese ancora sui cue. Dove il file manca la bocca usa i cue A-H e X di `audio/cues/`.
 - **Racconto**: gli stessi file dicono quando fare un gesto (`gesti`, legati a parole precise del copione) e che espressione avere (`umori`). Li legge `copione()` in `mascotte-3d.js`.
 - **Stoffa**: sciarpa, cintura, cordone, mantellina e gonna si muovono con molle calcolate nel browser (`STOFFA`).
-- **Telefono**: nel lettore con la foto la mascotte è a mezzo busto (`BUSTO`), sulla mappa è intera e più grande.
+- **Telefono**: nel lettore con la foto la mascotte è a mezzo busto (`BUSTO`) e sfuma nel fondo insieme alla foto; sulla mappa è intera e più grande, e `liberaSpillo()` tiene in vista lo spillo della tappa in ascolto.
 - **Bocca**: non è nel modello, la disegna `assets/mascotte-3d/bocca-disegnata.js` sul viso liscio, seguendo gli stessi suoni. Niente denti.
 - **Ripiego**: senza WebGL 2, con movimento ridotto, risparmio dati o 2 GB di memoria o meno restano le nove immagini di `assets/mascotte-mouth/`, fatte con lo stesso modello.
 - **Sicurezza**: la CSP ammette `blob:` in `connect-src`, perché le texture stanno dentro il modello.
