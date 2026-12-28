@@ -427,3 +427,7 @@ La suite completa si esegue con `npm run test:e2e:dist` e gira sulle pull reques
 
 Le sei lingue aggiuntive e i due incisi riutilizzabili per lingua sono
 documentati in [docs/MULTILINGUE.md](docs/MULTILINGUE.md).
+
+## Font icone
+
+`assets/fonts/icone-sito.woff2` è Material Symbols Rounded (Google, licenza Apache 2.0) ridotto alle sole icone usate dal sito. Se si aggiunge un'icona nuova va rigenerato, altrimenti al suo posto compare il nome in lettere.
