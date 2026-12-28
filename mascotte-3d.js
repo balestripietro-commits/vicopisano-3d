@@ -1,0 +1,393 @@
+/* Mascotte 3D: prende il posto delle immagini della mascotte e ne segue gli stati, senza toccare app.js.
+   - bocca: suoni della voce italiana, già allineati, in assets/mascotte-3d/voce/<traccia>.json;
+     dove mancano (altre lingue) si usa l'attributo data-mouth-frame scritto da app.js (forme A-H e X)
+   - gesti: classi già usate dal sito (is-speaking, is-greeting, is-hopping, ...)
+   Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
+const BASE = "assets/mascotte-3d/";
+const VERSIONE = "20261228-3d";
+/* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
+const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
+/* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
+const FORME = {
+  X: {},
+  A: { P: 1 },
+  B: { S: 0.6, apri: 0.1 },
+  C: { E: 0.85, apri: 0.5 },
+  D: { A: 0.95, apri: 0.95 },
+  E: { O: 0.8, apri: 0.45 },
+  F: { U: 0.9, apri: 0.2 },
+  G: { F: 0.9, apri: 0.08 },
+  H: { L: 0.8, su: 1, apri: 0.38 },
+};
+const FPS = 30;
+/* Margine attorno all'immagine quadrata, per non tagliare le braccia aperte. */
+const LARGO = 1.6;
+const ALTO = 1.24;
+
+const url = (nome) => `${BASE}${nome}?v=${VERSIONE}`;
+const movimentoRidotto = window.matchMedia("(prefers-reduced-motion: reduce)");
+const stringi = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const morbido = (x) => x * x * (3 - 2 * x);
+
+function adatto() {
+  if (movimentoRidotto.matches || navigator.connection?.saveData) return false;
+  if (navigator.deviceMemory && navigator.deviceMemory <= 2) return false;
+  try {
+    const prova = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    const info = prova?.getExtension("WEBGL_debug_renderer_info");
+    const scheda = info ? String(prova.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    prova?.getExtension("WEBGL_lose_context")?.loseContext();
+    /* Senza scheda grafica il 3D lo calcolerebbe il processore: meglio le immagini. */
+    return Boolean(prova) && !/swiftshader|llvmpipe|software|basic render/i.test(scheda);
+  } catch {
+    return false;
+  }
+}
+
+async function avvia() {
+  const immagini = ["hero-mascot", "map-explore-mascot-image", "detail-mascot-image"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if (!immagini.length) return;
+
+  const T = await import(`./${url("three-ridotto.js")}`);
+  const gltf = await new T.GLTFLoader().loadAsync(url("mascotte.glb"));
+
+  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = T.NoToneMapping;
+
+  const scena = new T.Scene();
+  const modello = gltf.scene;
+  scena.add(modello);
+  /* Ogni forma del viso, da qualunque pezzo provenga: nome -> [mesh, indice]. */
+  const forme = new Map();
+  modello.traverse((nodo) => {
+    if (!nodo.isMesh) return;
+    nodo.frustumCulled = false;
+    if (nodo.material.map) nodo.material.map.anisotropy = 4;
+    for (const [nome, i] of Object.entries(nodo.morphTargetDictionary ?? {})) {
+      if (!forme.has(nome)) forme.set(nome, []);
+      forme.get(nome).push([nodo, i]);
+    }
+  });
+  const metti = (nome, valore) => {
+    for (const [nodo, i] of forme.get(nome) ?? []) nodo.morphTargetInfluences[i] = valore;
+  };
+
+  scena.add(new T.HemisphereLight(0xfffdf9, 0xe2d8cb, 2.15));
+  const luce = (colore, forza, x, y, z) => {
+    const l = new T.DirectionalLight(colore, forza);
+    l.position.set(x, y, z);
+    scena.add(l);
+  };
+  luce(0xfff6ea, 1.95, -1.3, 1.7, 1.9);
+  luce(0xeaf2ff, 0.4, 1.7, 1, 1.6);
+  luce(0xfff0d8, 0.9, 0.6, 1.7, -1.8);
+
+  const camera = new T.PerspectiveCamera((2 * Math.atan(0.54 / 4) * 180) / Math.PI, 1, 0.5, 10);
+  camera.position.set(0, 0.72, 4);
+  camera.lookAt(0, 0.497, 0);
+
+  /* --- sguardo: con il mouse la testa e gli occhi seguono il cursore, senza strappi --- */
+  const ossa = Object.fromEntries(["testa", "occhio_S", "occhio_D"].map((n) => [n, modello.getObjectByName(n)]));
+  const mira = { x: 0, y: 0, vx: 0, vy: 0, quando: -9e9 };
+  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    window.addEventListener("pointermove", (e) => {
+      const p = posti.find((q) => q.inVista && q.lato && q.img.offsetWidth);
+      if (!p) return;
+      const r = p.img.getBoundingClientRect();
+      mira.vx = stringi((e.clientX - (r.left + r.width / 2)) / (window.innerWidth * 0.5), -1);
+      mira.vy = stringi((e.clientY - (r.top + r.height * 0.25)) / (window.innerHeight * 0.6), -1);
+      mira.quando = performance.now();
+    }, { passive: true });
+  }
+  const giro = new T.Quaternion();
+  const padre = new T.Quaternion();
+  const angoli = new T.Euler();
+  function gira(osso, imbardata, beccheggio) {
+    if (!osso) return;
+    osso.parent.getWorldQuaternion(padre);
+    giro.setFromEuler(angoli.set(beccheggio, imbardata, 0, "YXZ"));
+    osso.quaternion.premultiply(giro.premultiply(padre.clone().invert()).multiply(padre));
+  }
+  function sguardo(dt) {
+    const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" ? (parla() ? 0.45 : 1) : 0;
+    const k = 1 - Math.exp(-dt / 0.22);
+    mira.x += (mira.vx * attivo - mira.x) * k;
+    mira.y += (mira.vy * attivo - mira.y) * k;
+    if (Math.abs(mira.x) + Math.abs(mira.y) < 0.002) return;
+    gira(ossa.testa, mira.x * 0.42, mira.y * 0.16);
+    gira(ossa.occhio_S, mira.x * 0.16, mira.y * 0.09);
+    gira(ossa.occhio_D, mira.x * 0.16, mira.y * 0.09);
+  }
+
+  /* --- gesti --- */
+  const mixer = new T.AnimationMixer(modello);
+  const clip = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a)]));
+  const ciclici = new Set(["attesa", "parla", "cammina"]);
+  let attivo = null;
+  let gesto = null;
+
+  function passaA(nome, sfuma = 0.35) {
+    const nuovo = clip[nome];
+    if (!nuovo || nuovo === attivo) return;
+    nuovo.reset();
+    nuovo.setLoop(ciclici.has(nome) ? T.LoopRepeat : T.LoopOnce, Infinity);
+    nuovo.clampWhenFinished = true;
+    nuovo.play();
+    if (attivo) nuovo.crossFadeFrom(attivo, sfuma, false);
+    attivo = nuovo;
+  }
+  const parla = () => immagini.some((i) => i.classList.contains("is-speaking"));
+  function base() {
+    if (!parla()) return "attesa";
+    return document.body.classList.contains("is-transition-audio") ? "cammina" : "parla";
+  }
+  function fai(nome) {
+    if (gesto) return;
+    gesto = nome;
+    passaA(nome, 0.2);
+  }
+  mixer.addEventListener("finished", (e) => {
+    if (e.action !== attivo) return;
+    gesto = null;
+    passaA(base());
+  });
+
+  /* --- posti in cui si disegna --- */
+  const posti = immagini.map((img) => {
+    const guscio = img.closest(".mascot-breathing-shell");
+    const contenitore = img.closest(".mascot-motion-shell");
+    const tela = document.createElement("canvas");
+    tela.className = "mascotte-3d-tela";
+    tela.setAttribute("aria-hidden", "true");
+    guscio.append(tela);
+    const posto = { img, contenitore, tela, penna: tela.getContext("2d"), inVista: false, lato: 0 };
+    new IntersectionObserver((v) => {
+      posto.inVista = v[v.length - 1].isIntersecting;
+      if (posto.inVista) disponi(posto);
+    }).observe(img);
+    new ResizeObserver(() => disponi(posto)).observe(img);
+    return posto;
+  });
+
+  function disponi(p) {
+    const w = p.img.offsetWidth;
+    const h = p.img.offsetHeight;
+    if (!w || !h) return;
+    const lato = getComputedStyle(p.img).objectFit === "cover" ? Math.max(w, h) : Math.min(w, h);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    Object.assign(p.tela.style, {
+      width: `${lato * LARGO}px`,
+      height: `${lato * ALTO}px`,
+      left: `${p.img.offsetLeft + w / 2 - (lato * LARGO) / 2}px`,
+      top: `${p.img.offsetTop + h - lato * ALTO}px`,
+    });
+    p.lato = Math.min(720, Math.round(lato * dpr));
+    const larga = Math.round(p.lato * LARGO);
+    const alta = Math.round(p.lato * ALTO);
+    if (p.tela.width === larga && p.tela.height === alta) return; // riassegnarle svuoterebbe la tela
+    p.tela.width = larga;
+    p.tela.height = alta;
+  }
+
+  /* Ombra morbida sotto i piedi: la segue nei passi e si allarga nei saltelli. */
+  const radice = modello.getObjectByName("radice");
+  const quota = radice?.position.clone();
+  function ombra(p, w, h) {
+    const sposta = radice ? radice.position.x - quota.x : 0;
+    p.penna.save();
+    p.penna.translate(w / 2 + (sposta / 1.08) * p.lato, h - 0.034 * p.lato);
+    p.penna.scale(1, 0.13);
+    const g = p.penna.createRadialGradient(0, 0, 0, 0, 0, 0.235 * p.lato);
+    g.addColorStop(0, "rgba(52, 40, 26, 0.34)");
+    g.addColorStop(0.55, "rgba(52, 40, 26, 0.17)");
+    g.addColorStop(1, "rgba(52, 40, 26, 0)");
+    p.penna.fillStyle = g;
+    p.penna.fillRect(-0.24 * p.lato, -0.24 * p.lato, 0.48 * p.lato, 0.48 * p.lato);
+    p.penna.restore();
+  }
+
+  function disegna(p) {
+    const { width: w, height: h } = p.tela;
+    if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false);
+    camera.setViewOffset(p.lato, p.lato, (-(LARGO - 1) / 2) * p.lato, -(ALTO - 1) * p.lato, w, h);
+    renderer.render(scena, camera);
+    p.penna.clearRect(0, 0, w, h);
+    ombra(p, w, h);
+    p.penna.drawImage(renderer.domElement, 0, 0);
+  }
+
+  /* --- ascolto degli stati del sito --- */
+  let tocchi = 0;
+  let parlava = false;
+  const reazioni = {
+    "is-greeting": () => fai("saluto"),
+    "is-hopping": () => fai(tocchi++ % 2 ? "esulta" : "saluto"),
+    "is-hero-tap-reaction": () => fai(tocchi++ % 2 ? "esulta" : "saluto"),
+    "is-end-reaction": () => fai("esulta"),
+    "is-stop-transition": () => fai("indica"),
+  };
+  const osserva = new MutationObserver((cambi) => {
+    for (const c of cambi) {
+      const prima = new Set((c.oldValue || "").split(/\s+/));
+      for (const [classe, azione] of Object.entries(reazioni)) {
+        if (c.target.classList.contains(classe) && !prima.has(classe)) azione();
+      }
+    }
+    /* Se parte la voce, il saluto lascia subito il posto al racconto. */
+    const ora = parla();
+    if (ora && !parlava && gesto !== "indica") gesto = null;
+    parlava = ora;
+    if (!gesto) passaA(base());
+  });
+  const opzioni = { attributes: true, attributeFilter: ["class"], attributeOldValue: true };
+  posti.forEach((p) => {
+    osserva.observe(p.contenitore, opzioni);
+    osserva.observe(p.img, opzioni);
+  });
+  osserva.observe(document.body, opzioni);
+
+  /* --- voce: suoni della traccia in riproduzione --- */
+  const voci = new Map();
+  let audio = null;
+  const nomeTraccia = () => audio?.dataset.mouthCues?.split("/").pop().split("?")[0];
+
+  function caricaVoce(elemento) {
+    audio = elemento;
+    const traccia = nomeTraccia();
+    if (!traccia || voci.has(traccia) || /_(ar|de|en|es|fr|pt|ru|zh)\.json$/.test(traccia)) return;
+    voci.set(traccia, null);
+    fetch(url(`voce/${traccia}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((dati) => voci.set(traccia, dati))
+      .catch(() => voci.delete(traccia));
+  }
+  document.addEventListener("play", (e) => e.target instanceof HTMLAudioElement && caricaVoce(e.target), true);
+  for (const a of document.querySelectorAll("audio")) if (!a.paused) caricaVoce(a);
+
+  function leggiVoce() {
+    const dati = audio && !audio.paused && voci.get(nomeTraccia());
+    if (!dati) return null;
+    const punto = (audio.currentTime + 0.02) * dati.fps; // 20 ms: il fotogramma arriva sullo schermo dopo
+    const f = Math.floor(punto);
+    if (f + 1 >= dati.n) return null;
+    const valore = (riga, i) => (riga.charCodeAt(i) - 48) / 63;
+    return dati.dati.map((riga) => valore(riga, f) * (f + 1 - punto) + valore(riga, f + 1) * (punto - f));
+  }
+
+  /* --- viso --- */
+  const v = Object.fromEntries(CANALI.map((c) => [c, 0]));
+  let sorriso = 0.45;
+  let ciglia = 0.1;
+  let palpebre = 0.18;
+  let battito = 1.2;
+  let ultimo = 0;
+  let fermo = false;
+
+  function viso(dt) {
+    const inVoce = parla();
+    const daVoce = inVoce ? leggiVoce() : null;
+    const forma = FORME[inVoce ? immagini[0].dataset.mouthFrame : "X"] ?? {};
+    const k = 1 - Math.exp(-dt / (daVoce ? 0.012 : 0.05));
+    CANALI.forEach((c, i) => {
+      const meta = daVoce ? daVoce[i] : c === "parla" ? Number(inVoce) : c === "energia" ? (forma.apri ?? 0) * 0.6 : (forma[c] ?? 0);
+      v[c] += (meta - v[c]) * k;
+      if (c !== "parla" && c !== "energia") metti(c, v[c]);
+    });
+    /* Il sorriso si ritira mentre parla e sulle vocali tonde, come nel video. */
+    const umore = gesto === "saluto" || gesto === "esulta" ? 0.9 : 0.45;
+    sorriso += (umore - sorriso) * (1 - Math.exp(-dt / 0.25));
+    const tondo = stringi(v.O + v.U + v.C);
+    const s = sorriso * (1 - 0.6 * v.parla) * (1 - 0.75 * tondo);
+    metti("sorriso", s);
+    metti("guance", stringi(0.8 * s + 0.22 * v.E + 0.3 * v.I));
+    metti("dolce", 0.15);
+    metti("alza", stringi(0.6 * sorriso * (1 - 0.45 * v.parla)));
+    /* Sopracciglia sugli accenti della voce. */
+    const metaCiglia = 0.1 + 0.6 * stringi(v.energia - 0.55) + (gesto ? 0.35 : 0);
+    ciglia += (metaCiglia - ciglia) * (1 - Math.exp(-dt / 0.12));
+    metti("ciglia_S", ciglia);
+    metti("ciglia_D", ciglia * 0.8);
+    /* Palpebre: si chiudono in fretta, si riaprono piano. */
+    battito -= dt;
+    if (battito < -0.32) battito = 2.2 + Math.random() * 2.8;
+    const u = -battito;
+    const giu = u < 0 ? 0 : morbido(stringi(u < 0.09 ? u / 0.09 : u < 0.13 ? 1 : 1 - (u - 0.13) / 0.19));
+    const c = Math.max(palpebre, giu);
+    const fra = (a, b) => stringi((c - a) / (b - a));
+    metti("socchiusa", c < 0.34 ? fra(0, 0.34) : 1 - fra(0.34, 0.59));
+    metti("mezza", c < 0.59 ? fra(0.34, 0.59) : 1 - fra(0.59, 1));
+    metti("chiusa", fra(0.59, 1));
+  }
+
+  function aggiorna(dt) {
+    viso(dt);
+    mixer.update(dt);
+    sguardo(dt);
+  }
+
+  /* Sotto i 12 fotogrammi al secondo per tre finestre di 3 secondi si torna alle immagini.
+     Le pause oltre 1 secondo (scheda in secondo piano, computer in stop) non contano. */
+  let tempo = 0;
+  let quadri = 0;
+  let lente = 0;
+  function troppoLento(dt) {
+    if (dt > 1) {
+      tempo = quadri = lente = 0;
+      return false;
+    }
+    tempo += dt;
+    quadri += 1;
+    if (tempo < 3) return false;
+    lente = quadri / tempo < 12 ? lente + 1 : 0;
+    tempo = quadri = 0;
+    return lente >= 3;
+  }
+
+  function ciclo(ora) {
+    if (fermo) return;
+    requestAnimationFrame(ciclo);
+    const dt = (ora - ultimo) / 1000;
+    if (document.hidden || dt < 1 / FPS - 0.004) return;
+    ultimo = ora;
+    if (troppoLento(dt)) return spegni();
+    aggiorna(Math.min(dt, 0.1));
+    for (const p of posti) {
+      if (p.inVista && p.lato && p.img.offsetWidth) disegna(p);
+    }
+  }
+
+  function spegni() {
+    fermo = true;
+    document.documentElement.classList.remove("mascotte-3d");
+    osserva.disconnect();
+    posti.forEach((p) => p.tela.remove());
+    renderer.dispose();
+  }
+  renderer.domElement.addEventListener("webglcontextlost", spegni);
+  movimentoRidotto.addEventListener("change", (e) => e.matches && spegni());
+
+  posti.forEach(disponi);
+  passaA("attesa", 0);
+  aggiorna(0);
+  /* Il disegno 2D resta finché il 3D non è davvero pronto: niente vuoti sui telefoni lenti. */
+  await renderer.compileAsync(scena, camera);
+  posti.forEach((p) => p.lato && disegna(p));
+  const contesto = renderer.getContext();
+  contesto.readPixels(0, 0, 1, 1, contesto.RGBA, contesto.UNSIGNED_BYTE, new Uint8Array(4));
+  await new Promise((fatto) => requestAnimationFrame(() => requestAnimationFrame(fatto)));
+  if (fermo) return;
+  document.documentElement.classList.add("mascotte-3d");
+  requestAnimationFrame(ciclo);
+  /* Saluto d'ingresso, se il visitatore non ha già premuto play. */
+  window.setTimeout(() => !parla() && fai("saluto"), 700);
+}
+
+if (adatto()) {
+  const parti = () => avvia().catch((errore) => console.warn("Mascotte 3D non disponibile:", errore));
+  const calma = () => ("requestIdleCallback" in window ? requestIdleCallback(parti, { timeout: 2500 }) : setTimeout(parti, 400));
+  if (document.readyState === "complete") calma();
+  else window.addEventListener("load", calma, { once: true });
+}

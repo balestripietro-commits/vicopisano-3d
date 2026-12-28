@@ -1,0 +1,21 @@
+/* Mascotte 3D sopra le immagini: vedi mascotte-3d.js. */
+.mascot-breathing-shell { position: relative; }
+.mascotte-3d-tela { position: absolute; max-width: none; pointer-events: none; opacity: 0; }
+.mascotte-3d .mascotte-3d-tela { opacity: 1; }
+.mascotte-3d .mascot-breathing-shell > img { opacity: 0; transition: none; }
+/* Il modello respira e saluta da solo: niente doppio movimento, tranne il saltello al tocco. */
+.mascotte-3d .mascot-motion-shell:not(.is-hero-tap-reaction),
+.mascotte-3d .mascot-breathing-shell { animation: none !important; }
+
+/* Versione 3D: la mascotte è la protagonista della prima schermata. */
+@media (min-width: 1181px) {
+  .intro-portrait { width: 500px; max-height: 500px; }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  .intro-portrait { width: min(100%, 380px); max-height: 420px; }
+}
+@media (max-width: 860px) {
+  .intro-portrait { width: clamp(200px, 62vw, 320px); max-height: 320px; }
+  .intro-visual { justify-content: center; }
+  .mascot-motion-shell--hero { width: auto; margin-inline: auto; }
+}
