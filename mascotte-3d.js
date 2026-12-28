@@ -1,10 +1,11 @@
 /* Mascotte 3D: prende il posto delle immagini della mascotte e ne segue gli stati, senza toccare app.js.
-   - bocca: suoni della voce italiana, già allineati, in assets/mascotte-3d/voce/<traccia>.json;
-     dove mancano (altre lingue) si usa l'attributo data-mouth-frame scritto da app.js (forme A-H e X)
-   - gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
+   - bocca: suoni della voce già allineati, in assets/mascotte-3d/voce/<traccia>[_<lingua>].json;
+     dove mancano si usa l'attributo data-mouth-frame scritto da app.js (forme A-H e X)
+   - racconto: lo stesso file dice quando fare un gesto e che espressione avere (gesti, umori)
+   - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-bocca2";
+const VERSIONE = "20261228-velo";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -20,11 +21,36 @@ const FORME = {
   H: { L: 0.8, su: 1, apri: 0.38 },
 };
 const FPS = 30;
+/* Espressioni del racconto: Sorriso, Gioia, Meraviglia, sErio, Triste, Pensoso, Complice, Fiero, domanda (Q). */
+const CALMO = { sorriso: 0.42, ciglia_S: 0.08, ciglia_D: 0.08, corruga: 0, giu: 0, dispiace: 0, dolce: 0.15, palpebre: 0.2 };
+const UMORI = {
+  S: { sorriso: 0.8, ciglia_S: 0.2, ciglia_D: 0.2, palpebre: 0.23 },
+  G: { sorriso: 1, ciglia_S: 0.45, ciglia_D: 0.45, palpebre: 0.16 },
+  M: { sorriso: 0.4, ciglia_S: 0.95, ciglia_D: 0.95, palpebre: 0 },
+  E: { sorriso: 0.08, giu: 0.35, corruga: 0.3, palpebre: 0.24 },
+  T: { sorriso: 0.05, dispiace: 0.35, dolce: 0.75, corruga: 0.15, palpebre: 0.32 },
+  P: { sorriso: 0.2, corruga: 0.45, ciglia_S: 0.35, ciglia_D: 0, palpebre: 0.28 },
+  C: { sorriso: 0.75, ciglia_S: 0.85, ciglia_D: 0, palpebre: 0.3 },
+  F: { sorriso: 0.65, ciglia_S: 0.15, ciglia_D: 0.15, palpebre: 0.31 },
+  Q: { ciglia_S: 0.7, ciglia_D: 0.7, palpebre: 0.1 },
+};
+/* Tessuti che pendono: lunghezza, prontezza della molla, freno, angolo massimo. */
+const STOFFA = {
+  sciarpa: { lungo: 0.17, molla: 62, freno: 6.5, limite: 0.2, quanto: 1.7 },
+  cintura: { lungo: 0.085, molla: 95, freno: 7, limite: 0.24, quanto: 2 },
+  cordone: { lungo: 0.165, molla: 58, freno: 5.5, limite: 0.24, quanto: 2 },
+  mantellina: { lungo: 0.09, molla: 110, freno: 10, limite: 0.07, quanto: 1.2 },
+  gonna_S: { lungo: 0.3, molla: 80, freno: 8, limite: 0.07, quanto: 1.2 },
+  gonna_D: { lungo: 0.3, molla: 74, freno: 8, limite: 0.07, quanto: 1.2 },
+};
 /* Quanto scuriscono le ombre: sul corpo, a contatto delle scarpe, attorno ai piedi. */
 const OMBRE = { corpo: 0.95, bordo: 5, contatto: 0.5, terra: 0.34 };
 /* Margine attorno all'immagine quadrata, per non tagliare le braccia aperte. */
 const LARGO = 1.6;
 const ALTO = 1.24;
+/* A mezzo busto (lettore con la foto): quanta altezza del modello si vede e da dove parte, in quote del quadrato. */
+const BUSTO = { visto: 0.77, taglio: 0.275, largo: 1.85 };
+const telefono = window.matchMedia("(max-width: 1023px)");
 
 const url = (nome) => `${BASE}${nome}?v=${VERSIONE}`;
 const movimentoRidotto = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -120,7 +146,7 @@ async function avvia() {
   modello.traverse((nodo) => {
     if (!nodo.isMesh || /Iride|Riflesso|Fodera|Ciglio/.test(nodo.material.name)) return;
     nodo.receiveShadow = true;
-    nodo.castShadow = /Corpo|Pergamena|Nastro/.test(nodo.material.name);
+    nodo.castShadow = /Corpo|Pergamena|Nastro|Pelle mani/.test(nodo.material.name);
   });
 
   const camera = new T.PerspectiveCamera((2 * Math.atan(0.54 / 4) * 180) / Math.PI, 1, 0.5, 10);
@@ -151,7 +177,11 @@ async function avvia() {
   }
   /* Il mixer riscrive un osso solo quando il valore cambia: a ogni fotogramma si riparte dalla posa
      dell'animazione, altrimenti i giri verso il cursore si sommano e le pupille spariscono. */
-  const mossi = Object.values(ossa).filter(Boolean);
+  const Vettore = modello.position.constructor;
+  const tessuti = Object.entries(STOFFA)
+    .map(([nome, s]) => ({ ...s, osso: modello.getObjectByName(nome), punta: new Vettore(), corsa: new Vettore(), fase: nome.length }))
+    .filter((s) => s.osso);
+  const mossi = [...Object.values(ossa).filter(Boolean), ...tessuti.map((s) => s.osso)];
   const occhi = [ossa.occhio_S, ossa.occhio_D].filter(Boolean);
   const dritti = occhi.map((o) => o.quaternion.clone());
   const posa = mossi.map((o) => o.quaternion.clone());
@@ -162,7 +192,7 @@ async function avvia() {
   const OCCHI = { lato: 0.19, su: 0.1, giu: 0.085, animazione: 0.75 };
 
   function sguardo(dt) {
-    const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" ? (parla() ? 0.45 : 1) : 0;
+    const attivo = performance.now() - mira.quando < 2600 && gesto !== "indica" && !racconto ? (parla() ? 0.45 : 1) : 0;
     const k = 1 - Math.exp(-dt / 0.22);
     mira.x += (mira.vx * attivo - mira.x) * k;
     mira.y += (mira.vy * attivo - mira.y) * k;
@@ -178,7 +208,49 @@ async function avvia() {
     alto = alto * OCCHI.animazione + mira.y * 0.07;
     alto = entro(alto, alto < 0 ? OCCHI.su : OCCHI.giu);
     occhi.forEach((o, i) => o.quaternion.setFromEuler(angoli.set(alto, lato, 0, "YXZ")).multiply(dritti[i]));
-    if (Math.abs(mira.x) + Math.abs(mira.y) > 0.002) gira(ossa.testa, mira.x * 0.42, mira.y * 0.16);
+    /* La testa segue il cursore e accompagna gli accenti della voce con un cenno. */
+    cenno += (stringi(v.energia - 0.35) * v.parla * 0.05 - cenno) * (1 - Math.exp(-dt / 0.1));
+    if (Math.abs(mira.x) + Math.abs(mira.y) + cenno > 0.002) gira(ossa.testa, mira.x * 0.42, mira.y * 0.16 + cenno);
+  }
+  let cenno = 0;
+
+  /* --- stoffa: la punta di ogni tessuto insegue il corpo con una molla, quindi arriva in ritardo e dondola --- */
+  const attacco = new Vettore();
+  const meta = new Vettore();
+  const scarto = new Vettore();
+  let aria = 0;
+  function stoffa(dt) {
+    aria += dt;
+    for (const s of tessuti) {
+      s.osso.updateWorldMatrix(true, false);
+      attacco.setFromMatrixPosition(s.osso.matrixWorld);
+      meta.set(0, s.lungo, 0).applyMatrix4(s.osso.matrixWorld);
+      if (!s.pronta || dt > 0.09) {
+        s.punta.copy(meta);
+        s.corsa.set(0, 0, 0);
+        s.pronta = true;
+      }
+      const passi = Math.max(1, Math.ceil(dt / 0.012));
+      const h = dt / passi;
+      for (let i = 0; i < passi; i += 1) {
+        scarto.copy(meta).sub(s.punta);
+        s.corsa.addScaledVector(scarto, s.molla * h).multiplyScalar(Math.exp(-s.freno * h));
+        s.punta.addScaledVector(s.corsa, h);
+      }
+      scarto.copy(s.punta).sub(meta).multiplyScalar(s.quanto);
+      scarto.x += Math.sin(aria * 0.9 + s.fase) * 0.0016;
+      if (scarto.z < 0) scarto.z *= 0.2; // verso il corpo quasi niente: il tessuto non entra nel busto
+      /* Da scarto della punta a rotazione, con un limite morbido. */
+      meta.sub(attacco).normalize();
+      scarto.divideScalar(s.lungo).addScaledVector(meta, -scarto.dot(meta));
+      const quanto = scarto.length();
+      if (quanto < 1e-4) continue;
+      const angolo = s.limite * Math.tanh(quanto / s.limite);
+      scarto.crossVectors(meta, scarto).normalize();
+      s.osso.parent.getWorldQuaternion(padre);
+      giro.setFromAxisAngle(scarto, angolo);
+      s.osso.quaternion.premultiply(giro.premultiply(padre.clone().invert()).multiply(padre));
+    }
   }
 
   /* --- gesti --- */
@@ -186,12 +258,16 @@ async function avvia() {
   const clip = Object.fromEntries(gltf.animations.map((a) => [a.name, mixer.clipAction(a)]));
   const ciclici = new Set(["attesa", "parla", "cammina"]);
   let attivo = null;
-  let gesto = null;
+  let gesto = null; // chiesto dal sito: saluto, esultanza, prossima tappa
+  let racconto = null; // chiesto dal copione della traccia
 
   function passaA(nome, sfuma = 0.5) {
     const nuovo = clip[nome];
     if (!nuovo || nuovo === attivo) return;
+    const ripresa = nome === "parla" ? nuovo.time : 0; // il racconto riprende da dove era, non sempre uguale
     nuovo.reset();
+    nuovo.time = ripresa;
+    nuovo.timeScale = 1;
     nuovo.setLoop(ciclici.has(nome) ? T.LoopRepeat : T.LoopOnce, Infinity);
     nuovo.clampWhenFinished = true;
     nuovo.play();
@@ -206,12 +282,21 @@ async function avvia() {
   function fai(nome) {
     if (gesto) return;
     gesto = nome;
+    racconto = null;
     passaA(nome, 0.3);
+  }
+  /* Un gesto del copione: segue la velocità della voce, con una piccola variazione ogni volta. */
+  function racconta(nome) {
+    if (gesto || base() !== "parla" || !clip[nome] || clip[nome] === attivo) return;
+    racconto = nome;
+    passaA(nome, 0.28);
+    attivo.timeScale = stringi(audio.playbackRate || 1, 0.75, 1.5) * (0.97 + Math.random() * 0.06);
   }
   mixer.addEventListener("finished", (e) => {
     if (e.action !== attivo) return;
-    gesto = null;
-    passaA(base());
+    const eraRacconto = Boolean(racconto);
+    gesto = racconto = null;
+    passaA(base(), eraRacconto ? 0.4 : 0.5);
   });
 
   /* --- posti in cui si disegna --- */
@@ -235,8 +320,25 @@ async function avvia() {
     const w = p.img.offsetWidth;
     const h = p.img.offsetHeight;
     if (!w || !h) return;
-    const lato = getComputedStyle(p.img).objectFit === "cover" ? Math.max(w, h) : Math.min(w, h);
+    p.passaggio = document.body.classList.contains("is-transition-audio");
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    /* Nel lettore sul telefono la mascotte sta davanti alla foto a mezzo busto: viso e mani si leggono.
+       Durante il passaggio fra due tappe cammina, quindi torna intera. */
+    p.busto = p.img.id === "detail-mascot-image" && telefono.matches && !document.body.classList.contains("is-transition-audio");
+    p.tela.classList.toggle("a-busto", p.busto);
+    if (p.busto) {
+      const largo = w * BUSTO.largo;
+      Object.assign(p.tela.style, {
+        width: `${largo}px`,
+        height: `${h}px`,
+        left: `${p.img.offsetLeft + (w - largo) / 2}px`,
+        top: `${p.img.offsetTop}px`,
+      });
+      p.lato = Math.min(900, Math.round((h * dpr) / BUSTO.visto));
+      misura(p, Math.round((p.lato * BUSTO.visto * largo) / h), Math.round(p.lato * BUSTO.visto));
+      return;
+    }
+    const lato = getComputedStyle(p.img).objectFit === "cover" ? Math.max(w, h) : Math.min(w, h);
     Object.assign(p.tela.style, {
       width: `${lato * LARGO}px`,
       height: `${lato * ALTO}px`,
@@ -244,8 +346,11 @@ async function avvia() {
       top: `${p.img.offsetTop + h - lato * ALTO}px`,
     });
     p.lato = Math.min(720, Math.round(lato * dpr));
-    const larga = Math.round(p.lato * LARGO);
-    const alta = Math.round(p.lato * ALTO);
+    misura(p, Math.round(p.lato * LARGO), Math.round(p.lato * ALTO));
+  }
+  telefono.addEventListener("change", () => posti.forEach(disponi));
+
+  function misura(p, larga, alta) {
     if (p.tela.width === larga && p.tela.height === alta) return; // riassegnarle svuoterebbe la tela
     p.tela.width = larga;
     p.tela.height = alta;
@@ -289,10 +394,11 @@ async function avvia() {
   function disegna(p) {
     const { width: w, height: h } = p.tela;
     if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false);
-    camera.setViewOffset(p.lato, p.lato, (-(LARGO - 1) / 2) * p.lato, -(ALTO - 1) * p.lato, w, h);
+    const sotto = p.busto ? 1 - BUSTO.taglio : 1;
+    camera.setViewOffset(p.lato, p.lato, (p.lato - w) / 2, p.lato * sotto - h, w, h);
     renderer.render(scena, camera);
     p.penna.clearRect(0, 0, w, h);
-    ombra(p, w, h);
+    if (!p.busto) ombra(p, w, h);
     p.penna.drawImage(renderer.domElement, 0, 0);
   }
 
@@ -312,9 +418,11 @@ async function avvia() {
     }
     /* Se parte la voce, il saluto lascia subito il posto al racconto. */
     const ora = parla();
+    posti.forEach((p) => p.busto !== undefined && p.passaggio !== document.body.classList.contains("is-transition-audio") && disponi(p));
     if (ora && !parlava && gesto !== "indica") gesto = null;
     parlava = ora;
-    if (!gesto) passaA(base());
+    if (!ora || base() !== "parla") racconto = null;
+    if (!gesto && !racconto) passaA(base());
   });
   const opzioni = { attributes: true, attributeFilter: ["class"], attributeOldValue: true };
   posti.forEach((p) => {
@@ -330,7 +438,7 @@ async function avvia() {
 
   function caricaVoce(elemento) {
     const traccia = nomeTraccia(elemento);
-    if (!traccia || voci.has(traccia) || /_(ar|de|en|es|fr|pt|ru|zh)\.json$/.test(traccia)) return;
+    if (!traccia || voci.has(traccia)) return;
     voci.set(traccia, null);
     fetch(url(`voce/${traccia}`))
       .then((r) => (r.ok ? r.json() : null))
@@ -360,11 +468,32 @@ async function avvia() {
     return dati.dati.map((riga) => valore(riga, f) * (f + 1 - punto) + valore(riga, f + 1) * (punto - f));
   }
 
+  /* --- copione: gesti ed espressioni della traccia, letti con lo stesso orologio della voce --- */
+  let letto = { traccia: "", t: 0 };
+  let umore = null;
+  function copione() {
+    const traccia = audio && !audio.paused ? nomeTraccia(audio) : "";
+    const dati = traccia && voci.get(traccia);
+    umore = null;
+    if (!dati?.gesti) return;
+    const ora = audio.currentTime;
+    const salto = letto.traccia !== traccia || ora < letto.t || ora - letto.t > 0.8;
+    const prima = salto ? ora - 0.05 : letto.t;
+    letto = { traccia, t: ora };
+    for (const [t, nome] of dati.gesti) if (t > prima && t <= ora) racconta(nome);
+    for (const [da, a, sigla] of dati.umori) {
+      if (ora >= da - 0.15 && ora < a) umore = { ...umore, ...UMORI[sigla] };
+    }
+  }
+
   /* --- viso --- */
+  const espressione = { ...CALMO };
+  /* Quando ascolta, ogni tanto un sorriso o un sopracciglio: non resta mai una maschera. */
+  const vezzi = ["S", "C", "S", "M"];
+  let vezzo = null;
+  let attesaVezzo = 4;
   const v = Object.fromEntries(CANALI.map((c) => [c, 0]));
-  let sorriso = 0.45;
-  let ciglia = 0.1;
-  let palpebre = 0.18;
+  let accento = 0;
   let battito = 1.2;
   let ultimo = 0;
   let fermo = false;
@@ -379,26 +508,36 @@ async function avvia() {
       v[c] += (meta - v[c]) * k;
       if (c !== "parla" && c !== "energia") metti(c, v[c]);
     });
+    /* Espressione: quella del copione, altrimenti calma con qualche vezzo. */
+    attesaVezzo -= dt;
+    if (attesaVezzo < 0) {
+      vezzo = vezzo || inVoce ? null : vezzi[Math.floor(Math.random() * vezzi.length)];
+      attesaVezzo = vezzo ? 1.4 + Math.random() : 5 + Math.random() * 5;
+    }
+    let meta = gesto === "saluto" || gesto === "esulta" ? UMORI.G : umore;
+    if (!meta && !inVoce && vezzo) meta = UMORI[vezzo];
+    const lento = 1 - Math.exp(-dt / 0.22);
+    for (const nome of Object.keys(CALMO)) espressione[nome] += ((meta?.[nome] ?? CALMO[nome]) - espressione[nome]) * lento;
     /* Il sorriso si ritira mentre parla e sulle vocali tonde, come nel video. */
-    const umore = gesto === "saluto" || gesto === "esulta" ? 0.9 : 0.45;
-    sorriso += (umore - sorriso) * (1 - Math.exp(-dt / 0.25));
     const tondo = stringi(v.O + v.U + v.C);
-    const s = sorriso * (1 - 0.6 * v.parla) * (1 - 0.75 * tondo);
+    const s = espressione.sorriso * (1 - 0.5 * v.parla) * (1 - 0.75 * tondo);
     metti("sorriso", s);
     metti("guance", stringi(0.8 * s + 0.22 * v.E + 0.3 * v.I));
-    metti("dolce", 0.15);
-    metti("alza", stringi(0.6 * sorriso * (1 - 0.45 * v.parla)));
-    /* Sopracciglia sugli accenti della voce. */
-    const metaCiglia = 0.1 + 0.6 * stringi(v.energia - 0.55) + (gesto ? 0.35 : 0);
-    ciglia += (metaCiglia - ciglia) * (1 - Math.exp(-dt / 0.12));
-    metti("ciglia_S", ciglia);
-    metti("ciglia_D", ciglia * 0.8);
+    metti("dolce", espressione.dolce);
+    metti("corruga", espressione.corruga);
+    metti("giu", espressione.giu);
+    metti("dispiace", espressione.dispiace * (1 - 0.7 * v.parla));
+    metti("alza", stringi(0.6 * espressione.sorriso * (1 - 0.4 * v.parla)));
+    /* Sopracciglia sugli accenti della voce, sopra quelle dell'espressione. */
+    accento += (0.55 * stringi(v.energia - 0.5) + (racconto ? 0.12 : 0) - accento) * (1 - Math.exp(-dt / 0.1));
+    metti("ciglia_S", stringi(espressione.ciglia_S + accento));
+    metti("ciglia_D", stringi(espressione.ciglia_D + accento * 0.8));
     /* Palpebre: si chiudono in fretta, si riaprono piano. */
     battito -= dt;
     if (battito < -0.32) battito = 2.2 + Math.random() * 2.8;
     const u = -battito;
     const giu = u < 0 ? 0 : morbido(stringi(u < 0.09 ? u / 0.09 : u < 0.13 ? 1 : 1 - (u - 0.13) / 0.19));
-    const c = Math.max(palpebre, giu);
+    const c = Math.max(espressione.palpebre, giu);
     const fra = (a, b) => stringi((c - a) / (b - a));
     metti("socchiusa", c < 0.34 ? fra(0, 0.34) : 1 - fra(0.34, 0.59));
     metti("mezza", c < 0.59 ? fra(0.34, 0.59) : 1 - fra(0.59, 1));
@@ -407,11 +546,13 @@ async function avvia() {
   }
 
   function aggiorna(dt) {
+    copione();
     viso(dt);
     riprendiPosa();
     mixer.update(dt);
     segnaPosa();
     sguardo(dt);
+    stoffa(dt);
   }
 
   /* Sotto i 12 fotogrammi al secondo per tre finestre di 3 secondi si torna alle immagini.
