@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261229-segni";
+const VERSIONE = "20261229-segni2";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -343,9 +343,10 @@ async function avvia() {
         const mezzo = p.img.getBoundingClientRect().left + w / 2;
         const foto = p.img.closest(".player-artwork-stack")?.getBoundingClientRect(); // nel lettore: al centro della foto
         if (foto) dentro = foto.left + foto.width / 2 - mezzo;
-        else if (p === eroe && !telefono.matches) dentro = (pagina.dir === "rtl" ? 1 : -1) * Math.min(w * 0.12, 60); // lontano dal testo accanto
+        else if (p === eroe && !telefono.matches) dentro = (pagina.dir === "rtl" ? 1 : -1) * Math.min(w * 0.3, 130); // lontano dal testo accanto
+        const margine = p === eroe && !telefono.matches ? largo * 0.2 : 0; // ai lati la tela è vuota: può uscire un po'
         const bordo = mezzo + dentro - largo / 2;
-        dentro += Math.max(0, -bordo) - Math.max(0, bordo + largo - document.documentElement.clientWidth);
+        dentro += Math.max(0, -margine - bordo) - Math.max(0, bordo + largo - margine - document.documentElement.clientWidth);
       }
       Object.assign(p.tela.style, {
         width: `${largo}px`,
