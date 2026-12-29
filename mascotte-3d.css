@@ -116,7 +116,7 @@
   }
 }
 
-/* Prova LIS: pulsante accanto alla misura del testo; la mascotte segna in prima schermata, con il segno scritto sopra la testa. */
+/* Lingua dei segni: pulsante accanto alla misura del testo e in cima al lettore; il segno in corso è scritto sopra la testa della mascotte. */
 .lis-bottone {
   flex: none; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; cursor: pointer;
   border: 1.5px solid var(--tp-color-primary, #0d4f7b); background: var(--tp-color-surface-container-low, #fff); color: var(--tp-color-primary, #0d4f7b);
@@ -124,7 +124,6 @@
 }
 .lis-bottone:hover { background: var(--tp-color-primary, #0d4f7b); color: #fff; }
 .lis-bottone[aria-pressed="true"] { background: var(--tp-color-primary, #0d4f7b); color: #fff; }
-html:not([lang="it"]) .lis-bottone { display: none; }
 .lis-bottone:focus-visible { outline: 3px solid #e8c36d; outline-offset: 3px; }
 .lis-scritte { position: absolute; display: none; justify-content: center; pointer-events: none; z-index: 2; }
 .lis-in-corso .lis-scritte { display: flex; }
@@ -135,6 +134,8 @@ html:not([lang="it"]) .lis-bottone { display: none; }
 .lis-segno i { padding-inline: 5px; font-weight: 600; opacity: 0.6; color: var(--tp-color-primary, #0d4f7b); }
 .lis-segno b { border-radius: 10px; background: var(--tp-color-primary, #0d4f7b); color: #fff; }
 .lis-segno i + b, .lis-segno b:not(:only-child) { padding-inline: 8px; }
-.lis-nota { bottom: -16px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 248, 239, 0.9); color: #1c3a36; font: 600 0.72rem/1.3 var(--tp-font-ui, system-ui, sans-serif); }
-.lis-in-corso #hero-mascot ~ .mascotte-3d-tela { -webkit-mask-image: linear-gradient(to top, transparent, #000 16%); mask-image: linear-gradient(to top, transparent, #000 16%); }
+.mascotte-3d-tela.in-lis { -webkit-mask-image: linear-gradient(to top, transparent, #000 16%); mask-image: linear-gradient(to top, transparent, #000 16%); }
 @media (max-width: 480px) { .lis-bottone { padding: 0 9px; } }
+.player-topbar .lis-bottone { border-color: currentColor; background: transparent; color: #fff; }
+.player-topbar .lis-bottone:hover, .player-topbar .lis-bottone[aria-pressed="true"] { background: #e8c36d; border-color: #e8c36d; color: #0b2f2c; }
+.mascotte-3d .player-artwork-stack:has(.in-lis)::after { display: none !important; }

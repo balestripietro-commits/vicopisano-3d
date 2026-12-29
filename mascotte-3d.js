@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261228-lis";
+const VERSIONE = "20261229-segni";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -318,28 +318,42 @@ async function avvia() {
 
   function disponi(p) {
     const w = p.img.offsetWidth;
-    const h = p.img.offsetHeight;
+    let h = p.img.offsetHeight;
     if (!w || !h) return;
     p.passaggio = document.body.classList.contains("is-transition-audio");
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     /* Nel lettore, sul telefono e nel pannello accanto alla mappa, la mascotte sta davanti alla foto a mezzo busto: viso e mani si leggono.
        Durante il passaggio fra due tappe cammina, quindi torna intera. */
     p.busto = p.img.id === "detail-mascot-image" && (telefono.matches || Boolean(p.img.closest(".is-map-panel"))) && !document.body.classList.contains("is-transition-audio");
-    /* In LIS, in prima schermata: a mezzo busto, più grande e più largo, perché le mani si leggano. */
-    const inLis = Boolean(lis) && p === eroe;
+    /* In lingua dei segni, ovunque: a mezzo busto, più grande e più largo, perché le mani si leggano. */
+    const inLis = Boolean(lis?.dati || (lis?.traccia && p === eroe));
     const taglia = inLis ? LIS : BUSTO;
+    const cresce = inLis && p !== eroe && window.innerHeight > 640; // sulla mappa e nel lettore un po' più grande, se c'è posto
+    const alto = p.img.offsetTop - (cresce ? h * 0.1 : 0);
+    if (cresce) h *= 1.16;
     p.busto ||= inLis;
     p.taglio = taglia.taglio;
     p.tela.classList.toggle("a-busto", p.busto);
+    p.tela.classList.toggle("in-lis", inLis);
     if (p.busto) {
-      const largo = Math.min(w * taglia.largo, document.documentElement.clientWidth);
+      const largo = Math.min(inLis ? Math.max(w * taglia.largo, h * 1.3) : w * taglia.largo, document.documentElement.clientWidth);
+      /* Più larga dell'immagine: se uscirebbe dallo schermo, rientra. */
+      let dentro = 0;
+      if (inLis) {
+        const mezzo = p.img.getBoundingClientRect().left + w / 2;
+        const foto = p.img.closest(".player-artwork-stack")?.getBoundingClientRect(); // nel lettore: al centro della foto
+        if (foto) dentro = foto.left + foto.width / 2 - mezzo;
+        else if (p === eroe && !telefono.matches) dentro = (pagina.dir === "rtl" ? 1 : -1) * Math.min(w * 0.12, 60); // lontano dal testo accanto
+        const bordo = mezzo + dentro - largo / 2;
+        dentro += Math.max(0, -bordo) - Math.max(0, bordo + largo - document.documentElement.clientWidth);
+      }
       Object.assign(p.tela.style, {
         width: `${largo}px`,
         height: `${h}px`,
-        left: `${p.img.offsetLeft + (w - largo) / 2}px`,
-        top: `${p.img.offsetTop}px`,
+        left: `${p.img.offsetLeft + (w - largo) / 2 + dentro}px`,
+        top: `${alto}px`,
       });
-      if (inLis) Object.assign(cartello.style, { left: p.tela.style.left, top: p.tela.style.top, width: `${largo}px`, height: `${h}px` });
+      if (inLis) Object.assign(p.cartello.style, { left: p.tela.style.left, top: p.tela.style.top, width: `${largo}px`, height: `${h}px` });
       p.lato = Math.min(900, Math.round((h * dpr) / taglia.visto));
       misura(p, Math.round((p.lato * taglia.visto * largo) / h), Math.round(p.lato * taglia.visto));
       return;
@@ -616,67 +630,135 @@ async function avvia() {
 
   /* Sotto i 12 fotogrammi al secondo per tre finestre di 3 secondi si torna alle immagini.
      Le pause oltre 1 secondo (scheda in secondo piano, computer in stop) non contano. */
-  /* --- prova LIS: in prima schermata la mascotte segna tutta la tappa 1 insieme alla voce. ---
-     L'animazione è a parte e si scarica quando serve; il suo orologio è quello dell'audio, quindi pausa, salti e velocità restano allineati.
-     Segni ricostruiti da dizionari: vanno verificati da persone sorde. */
+  /* --- lingua dei segni: dove si vede la mascotte (prima schermata, mappa, lettore), i segni seguono la voce. ---
+     Voce italiana: LIS, un'animazione per traccia. Altre lingue: segni internazionali, un'animazione per tappa e, per ogni voce,
+     una tabella che porta il tempo dell'audio su quello dei segni. Le animazioni si scaricano quando servono.
+     Pausa, salti e velocità restano allineati, perché l'orologio è quello dell'audio.
+     Segni ricostruiti da dizionari e descrizioni: vanno verificati da persone sorde. */
   const LIS = { visto: 0.7, taglio: 0.335, largo: 1.62 };
-  const UMORI_LIS = {
-    "PERCHÉ": "P", COSA: "P", DOMANDARE: "P", DIFFICILE: "E", GUERRA: "E", ROMPERE: "E", NO: "E", MAI: "E", FORTE: "E",
-    SORPRESA: "M", GRANDE: "M", CUPOLA: "M", ALTO: "M", BELLO: "G", BENVENUTO: "G", INSIEME: "G", VINCERE: "G", INCONTRARE: "S", TRANQUILLO: "F", PREGARE: "T", SILENZIO: "T",
+  const STRANIERE = /_(en|fr|de|es|pt|ru|zh|ar)$/;
+  const UMORI_LIS = {};
+  for (const [quale, parole] of Object.entries({
+    P: "PERCHÉ COSA DOMANDARE CERCARE NONSO SCEGLIERE",
+    E: "DIFFICILE GUERRA ROMPERE NO MAI FORTE NEMICO PRIGIONE FUOCO PERDERE COMANDARE CHIUDERE",
+    M: "SORPRESA GRANDE CUPOLA ALTO INTERESSANTE SPETTACOLO MONTE",
+    G: "BELLO BENVENUTO INSIEME VINCERE FESTA MUSICA PIACERE GRAZIE CIAO GIOCO",
+    S: "INCONTRARE GIUSTO AIUTARE",
+    F: "TRANQUILLO RIPOSO",
+    T: "PREGARE SILENZIO SANTO GESÙ CROCE",
+  })) for (const p of parole.split(" ")) UMORI_LIS[p] = quale;
+  const TITOLI_LIS = {
+    it: ["LIS", "Racconto in Lingua dei Segni Italiana"],
+    en: ["IS", "Story in International Sign"],
+    fr: ["IS", "Récit en signes internationaux"],
+    de: ["IS", "Erzählung in internationalen Gebärden"],
+    es: ["IS", "Relato en signos internacionales"],
+    pt: ["IS", "Narração em gestos internacionais"],
+    ru: ["IS", "Рассказ на международных жестах"],
+    zh: ["IS", "国际手语讲解"],
+    ar: ["IS", "السرد بالإشارات الدولية"],
   };
-  let lis = null; // attiva: { audio, traccia, tempo }
-  let segni = null;
-  let moto = null; // promessa dell'animazione
-  let pulsante = null;
+  let lis = null; // attiva: { traccia, dati (null finché si carica), tempo }
+  let nomi = null; // etichette dei segni internazionali nelle altre lingue
+  const pulsanti = [];
   const rotolo = [];
   modello.traverse((nodo) => nodo.isMesh && ["Pergamena", "Nastro"].includes(nodo.material.name) && rotolo.push(nodo));
-  const cartello = document.createElement("div");
-  cartello.className = "lis-scritte";
-  cartello.setAttribute("aria-hidden", "true");
-  cartello.innerHTML = '<p class="lis-segno"></p><p class="lis-nota">Prova: segni non ancora verificati da persone sorde</p>';
-  const scritta = cartello.firstChild;
+  for (const p of posti) {
+    p.cartello = document.createElement("div");
+    p.cartello.className = "lis-scritte";
+    p.cartello.setAttribute("aria-hidden", "true");
+    p.cartello.innerHTML = '<p class="lis-segno" dir="ltr"></p>';
+    p.tela.parentElement.append(p.cartello);
+  }
 
-  function caricaLis() {
-    moto ??= Promise.all([new T.GLTFLoader().loadAsync(url("lis.glb")), fetch(url("lis.json")).then((r) => r.json())])
-      .then(([file, dati]) => {
-        clip.lis = mixer.clipAction(file.animations.find((a) => a.name === "lis"));
-        segni = dati.segni;
-      })
-      .catch((errore) => {
-        moto = null;
-        throw errore;
+  const scarica = async (indirizzo) => {
+    const r = await fetch(url(indirizzo));
+    if (!r.ok) throw new Error(`${indirizzo}: ${r.status}`);
+    return r.json();
+  };
+  const segnate = new Map(); // traccia → promessa dei suoi segni
+  function caricaSegni(traccia) {
+    if (!segnate.has(traccia)) {
+      const nome = traccia.replace(/\.json$/, "");
+      const lingua = nome.match(STRANIERE)?.[1];
+      const file = lingua ? `is/${nome.replace(STRANIERE, "")}` : `lis/${nome}`;
+      const promessa = Promise.all([new T.GLTFLoader().loadAsync(url(`${file}.glb`)), scarica(`${file}.json`), lingua && (nomi ??= scarica("is/nomi.json"))]).then(
+        ([moto, { segni, tempi }, tabella]) => ({
+          clip: moto.animations.find((a) => a.name === "lis"),
+          segni,
+          tempi: lingua && tempi[lingua],
+          scritta: (glossa) => tabella?.nomi[glossa]?.[tabella.lingue.indexOf(lingua)] ?? (glossa === "NONSO" ? "NON SO" : glossa),
+        }),
+      );
+      promessa.catch(() => {
+        segnate.delete(traccia);
+        nomi = null;
       });
-    return moto;
+      segnate.set(traccia, promessa);
+    }
+    return segnate.get(traccia);
+  }
+  /* Dal tempo della voce a quello dei segni, e quanto corrono. */
+  function suoTempo(tempi, t) {
+    if (!tempi) return [t, 1];
+    let n = tempi.findIndex(([voce]) => voce > t);
+    if (n < 1) n = tempi.length - 1;
+    const [[a, da], [b, fino]] = [tempi[n - 1], tempi[n]];
+    const passo = (fino - da) / (b - a);
+    return [da + (Math.min(t, b) - a) * passo, passo];
   }
   let scritto = "";
   function scrivi(testo) {
     if (testo === scritto) return;
     scritto = testo;
-    scritta.innerHTML = testo;
+    for (const p of posti) p.cartello.firstChild.innerHTML = testo;
+  }
+  const viva = () => audio && audio.isConnected && !audio.ended;
+  function cambiaTraccia(traccia) {
+    if (gesto === "lis") riposa();
+    if (clip.lis) {
+      const vecchia = clip.lis;
+      clip.lis = null;
+      window.setTimeout(() => (vecchia.stop(), mixer.uncacheClip(vecchia.getClip())), 900); // dopo la sfumatura
+    }
+    const mia = (lis = { traccia, dati: null, tempo: 0 });
+    posti.forEach(disponi);
+    if (!traccia) return;
+    caricaSegni(traccia).then(
+      (dati) => {
+        if (lis !== mia) return;
+        clip.lis = mixer.clipAction(dati.clip.clone());
+        mia.dati = dati;
+        posti.forEach(disponi);
+      },
+      (errore) => console.warn("Segni non disponibili per", traccia, errore),
+    );
   }
   /* Una volta per fotogramma: tiene i segni sul punto della voce e scrive il segno in corso sopra la mascotte. */
   function segui(dt) {
     if (!lis) return;
-    const a = lis.audio;
-    if (a.ended || !a.isConnected || nomeTraccia(a) !== lis.traccia || (audio !== a && audio && !audio.paused)) return finisciLis();
-    const segna = clip.lis && !a.paused;
-    if (segna && gesto !== "lis") {
+    const traccia = viva() ? nomeTraccia(audio) : "";
+    if (traccia !== lis.traccia) cambiaTraccia(traccia);
+    const segna = lis.dati && clip.lis && !audio.paused;
+    if (!segna) return gesto === "lis" && riposa();
+    const [punto, passo] = suoTempo(lis.dati.tempi, audio.currentTime);
+    if (gesto !== "lis") {
+      if (entrata !== null) return;
       gesto = "lis";
       racconto = null;
-      lis.tempo = a.currentTime;
+      lis.tempo = punto;
       passaA("lis", 0.35);
       attivo.timeScale = 0;
-    } else if (!segna && gesto === "lis") riposa();
-    if (gesto !== "lis") return;
+    }
     /* currentTime avanza a scatti su alcuni telefoni: si va avanti da soli e ci si riallinea piano. */
-    lis.tempo += dt * a.playbackRate;
-    const scarto = a.currentTime - lis.tempo;
+    lis.tempo += dt * audio.playbackRate * passo;
+    const scarto = punto - lis.tempo;
     lis.tempo += Math.abs(scarto) > 0.25 ? scarto : scarto * 0.12;
-    attivo.time = Math.min(lis.tempo, attivo.getClip().duration - 0.01);
-    const [da, fino, , glossa] = segni.findLast(([inizio, fine]) => lis.tempo >= inizio + 0.25 * Math.min(1, fine - inizio)) ?? [0, 0, "", ""];
+    attivo.time = stringi(lis.tempo, 0, attivo.getClip().duration - 0.01);
+    const [da, fino, , glossa] = lis.dati.segni.findLast(([inizio, fine]) => lis.tempo >= inizio + 0.25 * Math.min(1, fine - inizio)) ?? [0, 0, "", ""];
     if (!glossa || lis.tempo > fino + 0.6) return scrivi("");
     umore = UMORI_LIS[glossa] ? { ...umore, ...UMORI[UMORI_LIS[glossa]] } : umore;
-    if (!glossa.includes("-")) return scrivi(`<b>${glossa}</b>`);
+    if (!glossa.includes("-")) return scrivi(`<b dir="auto">${lis.dati.scritta(glossa)}</b>`);
     const lettere = glossa.split("-");
     const k = stringi(Math.floor(((lis.tempo - da) / (fino - da)) * (lettere.length + 0.32) - 0.1), 0, lettere.length - 1);
     scrivi(lettere.map((l, n) => (n === k ? `<b>${l}</b>` : `<i>${l}</i>`)).join(""));
@@ -687,54 +769,62 @@ async function avvia() {
     scrivi("");
     passaA(base(), 0.4);
   }
+  function mostraLis() {
+    pagina.classList.toggle("lis-in-corso", Boolean(lis));
+    for (const b of pulsanti) b.setAttribute("aria-pressed", String(Boolean(lis)));
+    posti.forEach(disponi);
+  }
   function finisciLis() {
-    lis = null;
     if (gesto === "lis") riposa();
-    pagina.classList.remove("lis-in-corso");
-    pulsante.setAttribute("aria-pressed", "false");
-    disponi(eroe);
+    lis = null;
+    mostraLis();
   }
-  async function avviaLis() {
-    const prima = tappe[0];
-    const suonata = audio && audio.isConnected && activeStopNumber === prima.numero && !audio.ended ? audio : null;
+  function avviaLis(inCasa) {
     /* La voce parte dentro il clic: i telefoni non la lasciano partire dopo un'attesa. */
-    if (!suonata || selectedLanguageByStop.get(prima.numero) !== "it") {
-      selectedLanguageByStop.set(prima.numero, "it");
-      focusStop(prima, { autoplay: true, openOverlay: false, skipFly: true });
-    } else if (suonata.paused) playCurrentRenderedAudio();
-    const voce = getActiveAudio();
+    let voce = getActiveAudio();
+    if (!voce || voce.ended) {
+      focusStop(tappe.find((t) => t.numero === activeStopNumber) ?? tappe[0], { autoplay: true, openOverlay: !inCasa, skipFly: true });
+      voce = getActiveAudio();
+    } else if (voce.paused) playCurrentRenderedAudio();
     if (!voce) return;
-    lis = { audio: voce, traccia: nomeTraccia(voce), tempo: 0 };
-    pulsante.setAttribute("aria-pressed", "true");
-    pagina.classList.add("lis-in-corso");
-    disponi(eroe);
-    if (eroe.img.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: "smooth" });
-    try {
-      await caricaLis();
-    } catch (errore) {
-      console.warn("Prova LIS non disponibile:", errore);
-      if (lis) finisciLis();
-    }
+    audio = voce;
+    cambiaTraccia(nomeTraccia(voce));
+    mostraLis();
+    if (inCasa) {
+      if (eroe.img.getBoundingClientRect().top < 0) window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (typeof setDetailArtworkMode === "function") setDetailArtworkMode("mascot");
   }
-  function pulsanteLis() {
-    const barra = document.querySelector(".header-actions");
-    if (!barra || !eroe || typeof focusStop !== "function" || typeof tappe === "undefined") return;
-    eroe.tela.parentElement.append(cartello);
-    pulsante = document.createElement("button");
-    pulsante.type = "button";
-    pulsante.className = "lis-bottone";
-    pulsante.textContent = "LIS";
-    pulsante.setAttribute("aria-label", "Ascolta la tappa 1 in Lingua dei Segni Italiana");
-    pulsante.setAttribute("aria-pressed", "false");
-    pulsante.addEventListener("pointerenter", () => caricaLis().catch(() => {}));
-    pulsante.addEventListener("click", () => {
-      if (!lis) return avviaLis();
-      lis.audio.pause();
+  function pulsanteLis(dove, inCasa) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lis-bottone";
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!lis || (inCasa && !viva())) return avviaLis(inCasa);
+      if (inCasa) audio.pause();
       finisciLis();
     });
+    dove(b);
+    pulsanti.push(b);
+  }
+  function pulsantiLis() {
+    if (!eroe || typeof focusStop !== "function" || typeof tappe === "undefined") return;
+    const barra = document.querySelector(".header-actions");
     const misuraTesto = document.getElementById("text-size-picker");
-    if (misuraTesto) misuraTesto.after(pulsante);
-    else barra.prepend(pulsante);
+    const lettore = document.querySelector(".player-topbar-leading");
+    if (barra) pulsanteLis((b) => (misuraTesto ? misuraTesto.after(b) : barra.prepend(b)), true);
+    if (lettore) pulsanteLis((b) => lettore.append(b), false);
+    const intitola = () => {
+      const [testo, titolo] = TITOLI_LIS[pagina.lang.slice(0, 2)] ?? TITOLI_LIS.en;
+      for (const b of pulsanti) {
+        b.textContent = testo;
+        b.title = titolo;
+        b.setAttribute("aria-label", titolo);
+      }
+    };
+    intitola();
+    new MutationObserver(intitola).observe(pagina, { attributeFilter: ["lang"] });
   }
 
   let tempo = 0;
@@ -822,7 +912,7 @@ async function avvia() {
   pagina.classList.add("mascotte-3d");
   pagina.classList.remove("arrivo-3d");
   liberaSpillo();
-  pulsanteLis();
+  pulsantiLis();
   requestAnimationFrame(ciclo);
   if (entrata === null) window.setTimeout(() => !parla() && fai("saluto"), 700);
 }
