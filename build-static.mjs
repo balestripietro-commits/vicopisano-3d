@@ -5,6 +5,7 @@ const outputDirectory = path.resolve(process.env.NETLIFY_PUBLISH_DIR || "dist");
 const rootFiles = [
   "index.html",
   "404.html",
+  "tp-dominio.js",
   "comune.js",
   "app.js",
   "brand-extras.js",

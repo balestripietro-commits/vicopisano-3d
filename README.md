@@ -1,5 +1,7 @@
 # Vicopisano 3D
 
+> **Dal 29/12/2026 questo sito di prova rimanda a https://travelpodcasting.it/vicopisano/**: la versione 3D è quella ufficiale, nella repo `vicopisano-travel-podcasting`. Le modifiche si fanno lì.
+
 Versione di prova del sito di Vicopisano con la mascotte 3D al centro (Brunelleschi). Nata il 28/12/2026 come copia del sito ufficiale (`vicopisano-travel-podcasting`, ramo `main` del 22/12/2026) e **separata**: qui si prova, là non cambia niente.
 
 Differenze dal sito ufficiale:
