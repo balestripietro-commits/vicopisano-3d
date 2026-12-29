@@ -5,7 +5,7 @@
    - altri gesti: classi già usate dal sito (is-speaking, is-greeting, ...)
    Se WebGL manca, il movimento è ridotto o la connessione è a risparmio dati, restano le immagini. */
 const BASE = "assets/mascotte-3d/";
-const VERSIONE = "20261229-segni2";
+const VERSIONE = "20261229-segni3";
 /* Ordine dei canali nei file voce: lo stesso di voce_web.py. */
 const CANALI = ["A", "E", "I", "O", "U", "P", "F", "L", "S", "C", "su", "apri", "parla", "energia"];
 /* Forme Rhubarb (lingue senza suoni allineati) tradotte nelle forme della bocca 3D. */
@@ -677,6 +677,43 @@ async function avvia() {
     if (!r.ok) throw new Error(`${indirizzo}: ${r.status}`);
     return r.json();
   };
+  /* Tra un campione e l'altro si passa in curva, non in linea retta: polsi e dita non vanno a scatti. */
+  function inCurva(i1, t0, t, t1) {
+    const { parameterPositions: tempi, sampleValues: valori, resultBuffer: esito, valueSize: n } = this;
+    const [b, c] = [(i1 - 1) * n, i1 * n];
+    const [prima, dopo] = [Math.max(0, i1 - 2), Math.min(tempi.length - 1, i1 + 1)];
+    const [a, d] = [prima * n, dopo * n];
+    const passo = t1 - t0;
+    const u = (t - t0) / passo;
+    const [u2, u3] = [u * u, u * u * u];
+    const segno = (da) => {
+      if (n !== 4) return 1;
+      let s = 0;
+      for (let i = 0; i < 4; i += 1) s += valori[da + i] * valori[b + i];
+      return s < 0 ? -1 : 1; // stesso verso del quaternione di partenza
+    };
+    const [sa, sc, sd] = [segno(a), segno(c), segno(d)];
+    let lungo = 0;
+    for (let i = 0; i < n; i += 1) {
+      const [va, vb, vc, vd] = [sa * valori[a + i], valori[b + i], sc * valori[c + i], sd * valori[d + i]];
+      const m0 = ((vc - va) / (t1 - tempi[prima])) * passo;
+      const m1 = ((vd - vb) / (tempi[dopo] - t0)) * passo;
+      esito[i] = (2 * u3 - 3 * u2 + 1) * vb + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * vc + (u3 - u2) * m1;
+      lungo += esito[i] * esito[i];
+    }
+    if (n === 4) for (let i = 0; i < 4; i += 1) esito[i] /= Math.sqrt(lungo);
+    return esito;
+  }
+  function ammorbidisci(movimento) {
+    for (const canale of movimento.tracks) {
+      if (canale.times.length < 4) continue;
+      const crea = canale.createInterpolant;
+      canale.createInterpolant = function (esito) {
+        return Object.assign(crea.call(this, esito), { interpolate_: inCurva });
+      };
+    }
+    return movimento;
+  }
   const segnate = new Map(); // traccia → promessa dei suoi segni
   function caricaSegni(traccia) {
     if (!segnate.has(traccia)) {
@@ -684,9 +721,10 @@ async function avvia() {
       const lingua = nome.match(STRANIERE)?.[1];
       const file = lingua ? `is/${nome.replace(STRANIERE, "")}` : `lis/${nome}`;
       const promessa = Promise.all([new T.GLTFLoader().loadAsync(url(`${file}.glb`)), scarica(`${file}.json`), lingua && (nomi ??= scarica("is/nomi.json"))]).then(
-        ([moto, { segni, tempi }, tabella]) => ({
-          clip: moto.animations.find((a) => a.name === "lis"),
+        ([moto, { segni, frasi = [], tempi }, tabella]) => ({
+          clip: ammorbidisci(moto.animations.find((a) => a.name === "lis")),
           segni,
+          frasi,
           tempi: lingua && tempi[lingua],
           scritta: (glossa) => tabella?.nomi[glossa]?.[tabella.lingue.indexOf(lingua)] ?? (glossa === "NONSO" ? "NON SO" : glossa),
         }),
@@ -752,10 +790,12 @@ async function avvia() {
       attivo.timeScale = 0;
     }
     /* currentTime avanza a scatti su alcuni telefoni: si va avanti da soli e ci si riallinea piano. */
+    const prima = lis.tempo;
     lis.tempo += dt * audio.playbackRate * passo;
     const scarto = punto - lis.tempo;
     lis.tempo += Math.abs(scarto) > 0.25 ? scarto : scarto * 0.12;
     attivo.time = stringi(lis.tempo, 0, attivo.getClip().duration - 0.01);
+    if (battito > 0 && lis.dati.frasi.some((fine) => fine > prima && fine <= lis.tempo)) battito = 0; // chi segna batte le palpebre a fine frase
     const [da, fino, , glossa] = lis.dati.segni.findLast(([inizio, fine]) => lis.tempo >= inizio + 0.25 * Math.min(1, fine - inizio)) ?? [0, 0, "", ""];
     if (!glossa || lis.tempo > fino + 0.6) return scrivi("");
     umore = UMORI_LIS[glossa] ? { ...umore, ...UMORI[UMORI_LIS[glossa]] } : umore;
